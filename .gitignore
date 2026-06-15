@@ -104,3 +104,26 @@ dist/
 # Avoiding GitHub files #
 #########################
 *.gitkeep
+
+# Zip files
+*.zip
+
+# Phase 1 & 2 Deterministic Examples Outputs
+examples/phase1_deterministic/outputs/
+examples/phase2_local_deterministic/outputs/
+
+# Phase 1 Deterministic Example Data
+examples/phase1_deterministic/data/*
+!examples/phase1_deterministic/data/riverine_ids.csv
+!examples/phase1_deterministic/data/naccs_ddfs.csv
+!examples/phase1_deterministic/data/haz_fl_occ.csv
+!examples/phase1_deterministic/data/haz_fl_dept.csv
+!examples/phase1_deterministic/data/harris_boundary.geojson
+
+# Phase 2 Local Deterministic Example Data
+examples/phase2_local_deterministic/data/*
+!examples/phase2_local_deterministic/data/hgac_harris_county.gpkg
+!examples/phase2_local_deterministic/data/naccs_ddfs.csv
+!examples/phase2_local_deterministic/data/haz_fl_dept.csv
+!examples/phase2_local_deterministic/data/haz_fl_occ.csv
+!examples/phase2_local_deterministic/data/riverine_ids.csv

@@ -1,0 +1,27 @@
+# Conda environment for the Phase 1 deterministic flood-damage pipeline.
+# Built for Miniforge / conda-forge (the path that avoids GDAL pain on Windows).
+#
+# Create + activate:
+#   conda env create -f environment.yml
+#   conda activate unsafe-houston
+#
+# If you ALREADY have the lab's unsafe-houston env, you can reuse it —
+# just make sure geopandas and rasterio are installed in it.
+name: unsafe-houston
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  # --- geospatial core ---
+  - geopandas      # vector data (NSI points, GeoPackage output)
+  - rasterio       # read/sample the Harvey depth grid
+  - pyogrio        # fast vector I/O backend for geopandas
+  - shapely        # geometry
+  - pyproj         # CRS transforms (4326 -> 32615)
+  - fiona          # vector driver support
+  # --- numerics ---
+  - pandas
+  - numpy
+  # --- handy for QA maps later (optional for Phase 1) ---
+  - matplotlib
+  - pip
