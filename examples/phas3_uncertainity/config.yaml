@@ -1,0 +1,33 @@
+# Configuration for Phase 3: Full UNSAFE with Uncertainty Propagation
+# Harris County / Houston, TX case study using HGAC local building inventory
+
+# Coordinate reference systems
+hgac_crs: "EPSG:4326"       # Input building inventory CRS (WGS84)
+analysis_crs: "EPSG:32615"   # Harris County UTM Zone 15N (meters)
+haz_crs: "EPSG:32615"        # Harvey grid CRS is projected (UTM Zone 15N)
+
+# Depth grid parameters
+depth_raster_units: "ft"     # Raster units (feet)
+
+# Monte Carlo simulation configuration
+sows: 1000                   # Number of states of the world (SOWs)
+coef_var: 0.2                # Structure replacement value coefficient of variation (CV)
+
+# First Floor Elevation (FFE) triangular distribution parameters by foundation type (min, mode, max) in feet
+# S = Slab, C = Crawlspace, B = Basement/Elevated/other
+ffe_dict:
+  S: [0.0, 0.5, 1.5]
+  C: [0.0, 1.5, 4.0]
+  B: [0.0, 1.5, 4.0]
+
+# Depth-Damage Functions (DDFs) to evaluate
+ddfs: ["hazus", "naccs"]
+
+# Hazard return periods (probabilities of exceedance)
+# Mapping:
+# "0_2" = 0.2% annual chance = 500-year return period
+# "01"  = 1.0% annual chance = 100-year return period
+# "02"  = 2.0% annual chance = 50-year return period
+# "10"  = 10.0% annual chance = 10-year return period
+RPs: ["0_2", "01", "02", "10"]
+haz_filename: "Depth_{rp}pct"

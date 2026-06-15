@@ -72,6 +72,7 @@ def load_nsi(path: str | Path, crs_in: str = NSI_CRS, skip_features: int = 0, ma
     suffix = path.suffix.lower()
 
     if suffix in (".geojson", ".json", ".gpkg"):
+        load_cols = None
         try:
             import pyogrio
             info = pyogrio.read_info(path)
@@ -79,6 +80,14 @@ def load_nsi(path: str | Path, crs_in: str = NSI_CRS, skip_features: int = 0, ma
             load_cols = [c for c in CORE_COLS if c in avail_cols]
             gdf = pyogrio.read_dataframe(path, columns=load_cols, skip_features=skip_features, max_features=max_features)
         except Exception:
+            if load_cols is None:
+                try:
+                    import fiona
+                    with fiona.open(path) as src:
+                        avail_cols = list(src.schema["properties"].keys())
+                    load_cols = [c for c in CORE_COLS if c in avail_cols]
+                except Exception:
+                    load_cols = None
             gdf = gpd.read_file(path, columns=load_cols, skip_features=skip_features, rows=max_features)
             
         if gdf.crs is None:

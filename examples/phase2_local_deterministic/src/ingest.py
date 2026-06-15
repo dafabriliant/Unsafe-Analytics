@@ -57,6 +57,10 @@ def _standardize_and_polygon_to_centroid(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFr
     g["land_use"] = g["land_use"].astype("string").fillna("UNKNOWN")
     g["foundation"] = g["foundation"].astype("string").fillna("Slab on Grade")
 
+    # Extract centroids for polygons/multipolygons
+    if not g.geometry.geom_type.eq("Point").all():
+        g["geometry"] = g.geometry.centroid
+
     # Return all columns to preserve extra variables like ground_elev and absolute FFE
     return g
 

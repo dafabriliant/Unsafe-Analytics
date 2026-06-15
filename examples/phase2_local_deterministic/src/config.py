@@ -72,10 +72,13 @@ class Paths:
     def __post_init__(self):
         # Default points to our synthetic GPKG inside the data directory
         self.hgac_file = self.root / "data" / "hgac_harris_county.gpkg"
-        # Reuses the same depth raster grid from Phase 1 via GDAL OpenFileGDB connection string
+        # Reuses the same depth raster grid via GDAL OpenFileGDB connection string
+        local_gdb = self.root / "data" / "harvey_grid_harris.tif"
         converted_tif = self.root / "data" / "harvey_grid_harris_converted.tif"
         if converted_tif.exists():
             self.depth_raster = str(converted_tif)
+        elif local_gdb.exists():
+            self.depth_raster = "OpenFileGDB:" + str(local_gdb) + ":Depth_01pct"
         else:
             self.depth_raster = "OpenFileGDB:" + str(self.root.parent / "phase1_deterministic" / "data" / "harvey_grid_harris.tif") + ":Depth_01pct"
         self.out_dir = self.root / "outputs"

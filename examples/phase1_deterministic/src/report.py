@@ -118,7 +118,13 @@ def write_outputs(damaged: gpd.GeoDataFrame,
     The GeoPackage is reprojected to the analysis CRS (UTM 15N) so areas and
     distances are meaningful in downstream GIS work.
     """
-    out = damaged.to_crs(ANALYSIS_CRS)
+    out = damaged.copy()
+    # Cast categories to string for file writing compatibility
+    for col in out.columns:
+        if isinstance(out[col].dtype, pd.CategoricalDtype):
+            out[col] = out[col].astype(str)
+
+    out = out.to_crs(ANALYSIS_CRS)
     p = Path(gpkg_path)
     if p.exists():
         try:
