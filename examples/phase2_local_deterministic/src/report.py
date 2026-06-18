@@ -18,7 +18,7 @@ from config import ANALYSIS_CRS
 def build_summary(damaged: gpd.GeoDataFrame,
                   flags_summary: pd.DataFrame | None = None) -> str:
     """
-    Assemble a Markdown summary of the damage results.
+    Assemble a Markdown summary of the damage results (NACCS vs. Hazus).
 
     Parameters
     ----------
@@ -38,40 +38,53 @@ def build_summary(damaged: gpd.GeoDataFrame,
     total = damaged["damage_usd"].sum()
     mean_wet = damaged.loc[wet, "damage_usd"].mean() if n_wet else 0.0
 
+    total_hazus = damaged["damage_usd_hazus"].sum()
+    mean_wet_hazus = damaged.loc[wet, "damage_usd_hazus"].mean() if n_wet else 0.0
+
     lines = []
-    lines.append("# Phase 2 — HGAC Local Inventory Flood Damage Summary\n")
+    lines.append("# Phase 2 — HGAC Local Inventory Flood Damage Summary (NACCS vs. Hazus)\n")
     lines.append(f"- Structures analysed: **{n:,}**")
     lines.append(f"- Structures flooded (inundation > 0 ft): **{n_wet:,}** "
                  f"({100*n_wet/n:.1f}%)" if n else "- Structures flooded: 0")
-    lines.append(f"- **Total deterministic damage: ${total:,.0f}**")
-    lines.append(f"- Mean damage per flooded structure: ${mean_wet:,.0f}\n")
+    lines.append(f"- **Total NACCS damage: ${total:,.0f}**")
+    lines.append(f"- Mean NACCS damage per flooded structure: ${mean_wet:,.0f}")
+    lines.append(f"- **Total Hazus damage: ${total_hazus:,.0f}**")
+    lines.append(f"- Mean Hazus damage per flooded structure: ${mean_wet_hazus:,.0f}")
+
+    diff = total - total_hazus
+    pct_diff = (diff / total_hazus * 100) if total_hazus else 0.0
+    lines.append(f"- **Difference (NACCS - Hazus): ${diff:,.0f} ({pct_diff:+.1f}%)**\n")
 
     # By archetype (DDF key)
     lines.append("## Damage by archetype (DDF key)\n")
     by_key = (damaged.groupby("ddf_key")
               .agg(n=("damage_usd", "size"),
                    flooded=("inundation_ft", lambda s: int((s > 0).sum())),
-                   total_usd=("damage_usd", "sum"))
+                   total_naccs=("damage_usd", "sum"),
+                   total_hazus=("damage_usd_hazus", "sum"))
               .reset_index()
-              .sort_values("total_usd", ascending=False))
-    lines.append("| DDF key | structures | flooded | total $ |")
-    lines.append("|---|---:|---:|---:|")
+              .sort_values("total_naccs", ascending=False))
+    lines.append("| DDF key | structures | flooded | NACCS total $ | Hazus total $ | Diff $ | Diff % |")
+    lines.append("|---|---:|---:|---:|---:|---:|---:|")
     for _, r in by_key.iterrows():
+        d_usd = r['total_naccs'] - r['total_hazus']
+        p_diff = (d_usd / r['total_hazus'] * 100) if r['total_hazus'] else 0.0
         lines.append(f"| {r['ddf_key']} | {int(r['n']):,} | "
-                     f"{int(r['flooded']):,} | ${r['total_usd']:,.0f} |")
+                     f"{int(r['flooded']):,} | ${r['total_naccs']:,.0f} | "
+                     f"${r['total_hazus']:,.0f} | ${d_usd:,.0f} | {p_diff:+.1f}% |")
     lines.append("")
 
     # Top 5 most-damaged structures
-    lines.append("## Top 5 most-damaged structures\n")
+    lines.append("## Top 5 most-damaged structures (NACCS vs. Hazus)\n")
     top = damaged.nlargest(5, "damage_usd")[
-        ["bldg_id", "ddf_key", "inundation_ft", "structure_val", "damage_usd"]
+        ["bldg_id", "ddf_key", "inundation_ft", "structure_val", "damage_usd", "damage_usd_hazus"]
     ]
-    lines.append("| bldg_id | ddf | inund_ft | value $ | damage $ |")
-    lines.append("|---|---|---:|---:|---:|")
+    lines.append("| bldg_id | ddf | inund_ft | value $ | NACCS damage $ | Hazus damage $ |")
+    lines.append("|---|---|---:|---:|---:|---:|")
     for _, r in top.iterrows():
         lines.append(f"| {r['bldg_id']} | {r['ddf_key']} | "
                      f"{r['inundation_ft']:.1f} | ${r['structure_val']:,.0f} | "
-                     f"${r['damage_usd']:,.0f} |")
+                     f"${r['damage_usd']:,.0f} | ${r['damage_usd_hazus']:,.0f} |")
     lines.append("")
 
     if flags_summary is not None:

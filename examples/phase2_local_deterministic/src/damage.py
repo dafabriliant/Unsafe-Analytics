@@ -75,18 +75,28 @@ def compute_damage(gdf: gpd.GeoDataFrame,
     )
 
     # 5) interpolate damage fraction (vectorised per curve).
+    # NACCS
     g["damage_frac"] = ddf_mod.damage_fraction_by_group(
+        g["inundation_ft"], g["ddf_key"]
+    )
+    # Hazus
+    g["damage_frac_hazus"] = ddf_mod.damage_fraction_by_group_hazus(
         g["inundation_ft"], g["ddf_key"]
     )
 
     # 6) dollars = fraction * value. Missing value -> 0 damage.
     val = pd.to_numeric(g["structure_val"], errors="coerce").fillna(0.0)
     g["damage_usd"] = (g["damage_frac"] * val).round(2)
+    g["damage_usd_hazus"] = (g["damage_frac_hazus"] * val).round(2)
 
     # Structures with no water get exactly zero.
     g.loc[g["inundation_ft"] <= 0, ["damage_frac", "damage_usd"]] = 0.0
+    g.loc[g["inundation_ft"] <= 0, ["damage_frac_hazus", "damage_usd_hazus"]] = 0.0
 
     n_dam = int((g["damage_usd"] > 0).sum())
-    print(f"[damage] {n_dam:,} structures sustain >$0 damage; "
+    n_dam_hazus = int((g["damage_usd_hazus"] > 0).sum())
+    print(f"[damage] NACCS: {n_dam:,} structures sustain >$0 damage; "
           f"total = ${g['damage_usd'].sum():,.0f}.")
+    print(f"[damage] Hazus: {n_dam_hazus:,} structures sustain >$0 damage; "
+          f"total = ${g['damage_usd_hazus'].sum():,.0f}.")
     return g

@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 import geopandas as gpd
 import pandas as pd
+import numpy as np
 import pyogrio
 
 def main():
@@ -35,13 +36,25 @@ def main():
     df_bldg = pd.read_csv(
         building_path, 
         sep='\t', 
-        usecols=['acct', 'property_use_cd', 'bld_num', 'cama_replacement_cost'],
-        dtype={'acct': str, 'property_use_cd': str, 'bld_num': float},
+        usecols=['acct', 'property_use_cd', 'bld_num', 'cama_replacement_cost', 'heat_ar', 'base_ar'],
+        dtype={'acct': str, 'property_use_cd': str, 'bld_num': float, 'heat_ar': float, 'base_ar': float},
         low_memory=False, 
         encoding='latin1'
     )
     df_bldg['acct'] = df_bldg['acct'].astype(str).str.strip()
     df_bldg['bld_num'] = df_bldg['bld_num'].fillna(1).astype(int)
+    
+    # Map property_use_cd to standardized land_use categories
+    hcad_lu_map = {
+        'A1': 'SFR', 'A2': 'SFR', 'A3': 'SFR', 'A4': 'SFR', 'E1': 'SFR', 'Z2': 'SFR', 'Z3': 'SFR', 'Z4': 'SFR'
+    }
+    
+    # Filter buildings to keep only SFR (Single-Family Residential) as requested
+    df_bldg['land_use'] = df_bldg['property_use_cd'].astype(str).str.strip().map(hcad_lu_map)
+    df_bldg = df_bldg[df_bldg['land_use'] == 'SFR'].copy()
+    
+    # Create a unique building ID by combining account number and building number
+    df_bldg['unique_bldg_id'] = df_bldg['acct'] + '_' + df_bldg['bld_num'].astype(str)
     
     # 3. Merge attributes to identify matching fids
     print("Matching building accounts with parcel records...")
@@ -63,22 +76,37 @@ def main():
     print("Reprojecting geometries to EPSG:4326...")
     gdf_final = gdf_final.to_crs("EPSG:4326")
     
-    # Map property_use_cd to standardized land_use categories
-    hcad_lu_map = {
-        'A1': 'SFR', 'A2': 'SFR', 'A3': 'SFR', 'A4': 'SFR', 'E1': 'SFR', 'Z2': 'SFR', 'Z3': 'SFR', 'Z4': 'SFR',
-        'B1': 'MFR', 'B2': 'MFR', 'B3': 'MFR', 'B4': 'MFR', 'Z1': 'MFR',
-        'Z5': 'HRR'
+    # Determine stories dynamically based on the ratio of heated area to base area
+    print("Varying building stories based on heated/base area ratio...")
+    base_ar = gdf_final['base_ar'].fillna(0.0)
+    heat_ar = gdf_final['heat_ar'].fillna(0.0)
+    # If heated area is > 1.2x the base first floor area, class it as a 2-story structure
+    ratio = np.where(base_ar > 0, heat_ar / base_ar, 1.0)
+    stories = np.where(ratio > 1.2, 2, 1)
+    
+    # Assign foundations randomly with a fixed seed to get realistic proportions (Slab, Crawlspace, Basement)
+    print("Varying foundation types randomly (85% Slab, 10% Crawlspace, 5% Basement)...")
+    np.random.seed(42)
+    fnd_choices = ['Slab on Grade', 'Crawlspace', 'Basement']
+    fnd_probs = [0.85, 0.10, 0.05]
+    fnd_draws = np.random.choice(fnd_choices, size=len(gdf_final), p=fnd_probs)
+    
+    # FFE height mapping based on foundation type
+    fnd_ht_map = {
+        'Slab on Grade': 1.0,
+        'Crawlspace': 2.0,
+        'Basement': 4.0
     }
-    mapped_land_use = gdf_final['property_use_cd'].astype(str).str.strip().map(hcad_lu_map).fillna('SFR')
+    found_ht = pd.Series(fnd_draws).map(fnd_ht_map).values
     
     # Form the standardized columns schema expected by load_hgac / damage engine
     schema = {
-        'bldg_id': gdf_final['HCAD_NUM'],
-        'land_use': mapped_land_use,
-        'stories': 1,               # Defaulting to 1 story since we don't have fixtures.txt
-        'foundation': 'Slab on Grade', # Defaulting to Slab on Grade
+        'bldg_id': gdf_final['unique_bldg_id'],
+        'land_use': gdf_final['land_use'],
+        'stories': stories,
+        'foundation': fnd_draws,
         'structure_val': pd.to_numeric(gdf_final['cama_replacement_cost'], errors='coerce').fillna(0.0).astype(float),
-        'found_ht': 1.0,            # Standard foundation height for Slab on Grade in feet
+        'found_ht': found_ht,
         'geometry': gdf_final['geometry']
     }
     
@@ -86,7 +114,11 @@ def main():
     
     # Filter out invalid or empty geometries
     valid_mask = res_gdf.geometry.notna() & (~res_gdf.geometry.is_empty)
-    res_gdf = res_gdf.loc[valid_mask]
+    res_gdf = res_gdf.loc[valid_mask].copy()
+    
+    # Deduplicate by bldg_id to guarantee unique index for Phase 3
+    print("Deduplicating structures by unique building ID...")
+    res_gdf.drop_duplicates(subset=['bldg_id'], inplace=True)
     
     # 7. Write to GPKG
     if output_path.exists():

@@ -51,9 +51,13 @@ def compute_damage_ensemble(gdf: gpd.GeoDataFrame, depth_df: pd.DataFrame) -> pd
     # tract_id -> dummy FIPS code since local inventory does not contain tract IDs
     base_df["tract_id"] = "48201000000"
     
-    # found_type -> Map to standard Slab foundation type (S) as Slab-on-Grade is the
-    # dominant archetype in Houston, Tx, and prevents key mismatches with basement-level curves.
-    base_df["found_type"] = "S"
+    # found_type -> Map foundation descriptions to codes: Slab (S), Crawlspace (C), Basement (B)
+    fnd_map = {
+        'Slab on Grade': 'S',
+        'Crawlspace': 'C',
+        'Basement': 'B'
+    }
+    base_df["found_type"] = base_df["foundation"].map(fnd_map).fillna("S")
 
     # occtype -> Map to standard residential occupancy class (RES1) to ensure compatibility
     # with processed Hazus and NACCS curves in the UNSAFE core library

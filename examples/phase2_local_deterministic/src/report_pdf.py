@@ -34,16 +34,28 @@ def generate_charts(damaged: gpd.GeoDataFrame,
     # Set style for all charts
     sns.set_theme(style="whitegrid")
     
-    # 1. Total Damage by Archetype (horizontal bar plot)
+    # 1. Total Damage by Archetype (grouped bar plot: NACCS vs Hazus)
     fig, ax = plt.subplots(figsize=(8, 4.5), dpi=300)
-    by_key = (damaged.groupby("ddf_key")["damage_usd"].sum() / 1e6).reset_index()
-    by_key.columns = ["Archetype", "Damage_Millions"]
-    by_key = by_key.sort_values("Damage_Millions", ascending=False)
+    by_key = damaged.groupby("ddf_key").agg(
+        NACCS=("damage_usd", "sum"),
+        Hazus=("damage_usd_hazus", "sum")
+    ).reset_index()
+    by_key_melted = by_key.melt(id_vars="ddf_key", var_name="Model", value_name="Damage_USD")
+    by_key_melted["Damage_Millions"] = by_key_melted["Damage_USD"] / 1e6
+    by_key_melted = by_key_melted.sort_values(["ddf_key", "Model"])
     
-    sns.barplot(data=by_key, x="Damage_Millions", y="Archetype", hue="Archetype", palette="viridis", legend=False, ax=ax)
+    sns.barplot(
+        data=by_key_melted, 
+        x="Damage_Millions", 
+        y="ddf_key", 
+        hue="Model", 
+        palette={"NACCS": "#2b6cb0", "Hazus": "#ed8936"}, 
+        ax=ax
+    )
     ax.set_xlabel("Total Damage ($ Millions)", fontsize=11, fontweight='bold')
     ax.set_ylabel("Archetype (DDF Key)", fontsize=11, fontweight='bold')
-    ax.set_title("Total Deterministic Damage by Archetype", fontsize=13, fontweight='bold', pad=15)
+    ax.set_title("Total Deterministic Damage: NACCS vs. Hazus", fontsize=13, fontweight='bold', pad=15)
+    ax.legend(title="Model")
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
     plt.tight_layout()
@@ -52,39 +64,30 @@ def generate_charts(damaged: gpd.GeoDataFrame,
     plt.close(fig)
     chart_paths["chart1"] = chart1_path
 
-    # 2. Damage Fraction vs Inundation Depth (scatter plot + theoretical DDF curves)
+    # 2. Damage Fraction vs Inundation Depth (theoretical comparison curves)
     fig, ax = plt.subplots(figsize=(8.5, 4.5), dpi=300)
     
-    # Scatter points of actual structures (flooded only)
-    flooded = damaged[damaged["inundation_ft"] > 0]
-    unique_keys = flooded["ddf_key"].unique() if not flooded.empty else []
-    
-    if not flooded.empty:
-        # Sample down to max 1,000 points to keep plot readable and file size small
-        sample_size = min(len(flooded), 1000)
-        sampled = flooded.sample(n=sample_size, random_state=42)
-        sns.scatterplot(
-            data=sampled, x="inundation_ft", y="damage_frac",
-            hue="ddf_key", alpha=0.5, edgecolor="none", s=25, ax=ax,
-            palette="tab10"
-        )
-
-    # Plot theoretical DDF curves for the archetypes present in the dataset
+    # Plot theoretical DDF curves (NACCS solid, Hazus dashed)
     x_plot = np.linspace(0, 15, 100)
-    curves = ddf_mod._get_curves()
+    colors_map = {"1SNB": "#2b6cb0", "1SWB": "#319795", "2SNB": "#38a169", "2SWB": "#e53e3e"}
     
-    # Select unique colors dynamically
-    color_cycle = plt.rcParams['axes.prop_cycle'].by_key()['color']
-    for idx, key in enumerate(unique_keys):
-        if key in curves:
-            depths, fracs = curves[key]
+    # Draw NACCS curves
+    naccs_curves = ddf_mod._get_curves()
+    for key, (depths, fracs) in naccs_curves.items():
+        if key in colors_map:
             y_plot = np.interp(x_plot, depths, fracs)
-            color = color_cycle[idx % len(color_cycle)]
-            ax.plot(x_plot, y_plot, label=f"{key} DDF Curve", color=color, lw=2.5, linestyle="--")
+            ax.plot(x_plot, y_plot, label=f"{key} NACCS", color=colors_map[key], lw=2.0, linestyle="-")
+            
+    # Draw Hazus curves
+    hazus_curves = ddf_mod._get_hazus_curves()
+    for key, (depths, fracs) in hazus_curves.items():
+        if key in colors_map:
+            y_plot = np.interp(x_plot, depths, fracs)
+            ax.plot(x_plot, y_plot, label=f"{key} Hazus", color=colors_map[key], lw=2.0, linestyle="--")
 
     ax.set_xlabel("Inundation Depth (Feet)", fontsize=11, fontweight='bold')
     ax.set_ylabel("Damage Fraction (0.0 to 1.0)", fontsize=11, fontweight='bold')
-    ax.set_title("Damage Fraction vs. Inundation Depth by Archetype", fontsize=13, fontweight='bold', pad=15)
+    ax.set_title("DDF Curve Comparison: NACCS (Solid) vs. Hazus (Dashed)", fontsize=13, fontweight='bold', pad=15)
     ax.set_xlim(0, 15)
     ax.set_ylim(0, 1.05)
     ax.legend(title="Archetype & Curves", bbox_to_anchor=(1.02, 1), loc='upper left')
@@ -165,12 +168,14 @@ def generate_charts(damaged: gpd.GeoDataFrame,
         flooded_proj.plot(
             ax=ax,
             column="inundation_ft",
-            cmap="Blues",
+            cmap="RdYlBu_r",
+            vmin=0,
+            vmax=15,
             markersize=1.2,
             alpha=0.8,
             zorder=4,
             legend=True,
-            legend_kwds={"label": "Inundation Depth (Feet)", "orientation": "horizontal", "pad": 0.08},
+            legend_kwds={"label": "Inundation Depth (Feet, scale capped at 15ft)", "orientation": "horizontal", "pad": 0.08},
             rasterized=True
         )
     
@@ -269,19 +274,27 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
     total = damaged["damage_usd"].sum()
     mean_wet = damaged.loc[wet, "damage_usd"].mean() if n_wet else 0.0
 
+    total_hazus = damaged["damage_usd_hazus"].sum()
+    mean_wet_hazus = damaged.loc[wet, "damage_usd_hazus"].mean() if n_wet else 0.0
+    diff = total - total_hazus
+    pct_diff = (diff / total_hazus * 100) if total_hazus else 0.0
+
     exec_summary_text = (
         f"This report outlines the baseline deterministic flood damage results for the local Houston-Galveston "
-        f"Area Council (HGAC) building inventory in Harris County. A total of <b>{n:,}</b> structures were evaluated. "
-        f"Out of these, <b>{n_wet:,}</b> structures (<b>{100*n_wet/n:.1f}%</b>) sustained an inundation level greater than "
-        f"0 feet above the inferred first-floor elevation. The total computed deterministic damage is <b>${total:,.0f}</b>, "
-        f"with an average damage of <b>${mean_wet:,.0f}</b> per flooded structure."
+        f"Area Council (HGAC) building inventory in Harris County, comparing two widely used depth-damage models: "
+        f"the USACE NACCS (North Atlantic Coast Comprehensive Study) and FEMA's Hazus Flood Model.<br/><br/>"
+        f"A total of <b>{n:,}</b> structures were evaluated. Out of these, <b>{n_wet:,}</b> structures "
+        f"(<b>{100*n_wet/n:.1f}%</b>) sustained an inundation level greater than 0 feet above the inferred first-floor elevation.<br/>"
+        f"• <b>Total NACCS Damage:</b> <b>${total:,.0f}</b> (Average of <b>${mean_wet:,.0f}</b> per flooded structure)<br/>"
+        f"• <b>Total Hazus Damage:</b> <b>${total_hazus:,.0f}</b> (Average of <b>${mean_wet_hazus:,.0f}</b> per flooded structure)<br/>"
+        f"• <b>Model Difference:</b> NACCS damage estimate is higher by <b>${diff:,.0f} ({pct_diff:+.1f}%)</b> than Hazus."
     )
     story.append(Paragraph(exec_summary_text, body_style))
     story.append(Spacer(1, 10))
 
     # Add Chart 1
     story.append(Image(str(chart_paths["chart1"]), width=450, height=253))
-    story.append(Paragraph("<b>Figure 1:</b> Distribution of total deterministic damage by archetype.", caption_style))
+    story.append(Paragraph("<b>Figure 1:</b> Comparison of total deterministic damage by archetype (NACCS vs. Hazus).", caption_style))
     story.append(Spacer(1, 8))
 
     # Add Table 1: Archetypes
@@ -289,23 +302,29 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
     by_key = (damaged.groupby("ddf_key")
               .agg(n=("damage_usd", "size"),
                    flooded=("inundation_ft", lambda s: int((s > 0).sum())),
-                   total_usd=("damage_usd", "sum"))
+                   total_naccs=("damage_usd", "sum"),
+                   total_hazus=("damage_usd_hazus", "sum"))
               .reset_index()
-              .sort_values("total_usd", ascending=False))
+              .sort_values("total_naccs", ascending=False))
     
     t1_data = [[Paragraph("DDF Archetype Key", table_header_style), 
                 Paragraph("Structures", table_header_style), 
                 Paragraph("Flooded", table_header_style), 
-                Paragraph("Total Damage ($)", table_header_style)]]
+                Paragraph("NACCS ($)", table_header_style),
+                Paragraph("Hazus ($)", table_header_style),
+                Paragraph("Difference ($)", table_header_style)]]
     for _, r in by_key.iterrows():
+        d_usd = r['total_naccs'] - r['total_hazus']
         t1_data.append([
             Paragraph(r['ddf_key'], table_cell_style),
             Paragraph(f"{int(r['n']):,}", table_cell_right_style),
             Paragraph(f"{int(r['flooded']):,}", table_cell_right_style),
-            Paragraph(f"${r['total_usd']:,.0f}", table_cell_right_style)
+            Paragraph(f"${r['total_naccs']:,.0f}", table_cell_right_style),
+            Paragraph(f"${r['total_hazus']:,.0f}", table_cell_right_style),
+            Paragraph(f"${d_usd:,.0f}", table_cell_right_style)
         ])
     
-    table1 = Table(t1_data, colWidths=[130, 100, 100, 130])
+    table1 = Table(t1_data, colWidths=[100, 75, 75, 95, 95, 92])
     table1.setStyle(table_style)
     story.append(table1)
 
@@ -314,40 +333,42 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
     # ==========================================
     # PAGE 2: INUNDATION VS DAMAGE & TOP STRUCTURES
     # ==========================================
-    story.append(Paragraph("2. Inundation Depth vs. Computed Damage Fraction", h1_style))
+    story.append(Paragraph("2. Depth-Damage Curve Comparison", h1_style))
     depth_text = (
-        "Deterministic damage lookup maps the structure's modeled first-floor inundation depth (flood depth minus "
-        "first-floor elevation) to a damage percentage using the USACE NACCS 'Most Likely' depth-damage curves. "
-        "Below is a visualization of the relationship between inundation depth (ft) and damage fraction (0.0 to 1.0) "
-        "for a representative sample of simulated structures, compared against the theoretical curves."
+        "The chart below compares the theoretical depth-damage function (DDF) curves for USACE NACCS "
+        "(solid lines) and FEMA Hazus (dashed lines) across the residential archetypes. "
+        "NACCS curves incorporate more recent coastal survey data and generally estimate higher damage percentages "
+        "for mid-to-high flood depths compared to the standard riverine FIA curves used by Hazus."
     )
     story.append(Paragraph(depth_text, body_style))
     story.append(Spacer(1, 10))
 
     # Add Chart 2
     story.append(Image(str(chart_paths["chart2"]), width=450, height=238))
-    story.append(Paragraph("<b>Figure 2:</b> Scatter plot of simulated structure damage fraction vs. inundation, compared to theoretical NACCS DDF curves.", caption_style))
+    story.append(Paragraph("<b>Figure 2:</b> Comparison of NACCS (solid) vs. Hazus (dashed) depth-damage functions.", caption_style))
     story.append(Spacer(1, 12))
 
-    story.append(Paragraph("3. Top 5 Most-Damaged Structures", h1_style))
+    story.append(Paragraph("3. Top 5 Most-Damaged Structures (NACCS vs. Hazus)", h1_style))
     top = damaged.nlargest(5, "damage_usd")[
-        ["bldg_id", "ddf_key", "inundation_ft", "structure_val", "damage_usd"]
+        ["bldg_id", "ddf_key", "inundation_ft", "structure_val", "damage_usd", "damage_usd_hazus"]
     ]
     t2_data = [[Paragraph("Structure ID (bldg_id)", table_header_style), 
                 Paragraph("DDF Key", table_header_style), 
                 Paragraph("Inundation Depth (ft)", table_header_style), 
                 Paragraph("Replacement Value ($)", table_header_style), 
-                Paragraph("Computed Damage ($)", table_header_style)]]
+                Paragraph("NACCS damage ($)", table_header_style),
+                Paragraph("Hazus damage ($)", table_header_style)]]
     for _, r in top.iterrows():
         t2_data.append([
             Paragraph(str(r['bldg_id']), table_cell_style),
             Paragraph(r['ddf_key'], table_cell_style),
             Paragraph(f"{r['inundation_ft']:.1f}", table_cell_right_style),
             Paragraph(f"${r['structure_val']:,.0f}", table_cell_right_style),
-            Paragraph(f"${r['damage_usd']:,.0f}", table_cell_right_style)
+            Paragraph(f"${r['damage_usd']:,.0f}", table_cell_right_style),
+            Paragraph(f"${r['damage_usd_hazus']:,.0f}", table_cell_right_style)
         ])
     
-    table2 = Table(t2_data, colWidths=[110, 80, 110, 110, 110])
+    table2 = Table(t2_data, colWidths=[90, 70, 90, 90, 95, 95])
     table2.setStyle(table_style)
     story.append(table2)
 
@@ -374,7 +395,7 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
 
     # Add Table 3: QA Summary
     if flags_summary is not None and not flags_summary.empty:
-        story.append(Paragraph("<b>Table 2:</b> QA flagging check counts and ratios", bold_body_style))
+        story.append(Paragraph("<b>Table 3:</b> QA flagging check counts and ratios", bold_body_style))
         t3_data = [[Paragraph("QA Data Integrity Check", table_header_style), 
                     Paragraph("Flagged Structures", table_header_style), 
                     Paragraph("Ratio (%)", table_header_style)]]

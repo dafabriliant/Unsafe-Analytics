@@ -108,6 +108,109 @@ def DDF_CURVES():
 
 
 # --------------------------------------------------------------------------
+# Hazus curves loading and parsing
+# --------------------------------------------------------------------------
+_HAZUS_CURVES: dict[str, tuple[np.ndarray, np.ndarray]] | None = None
+_HAZUS_CSV_PATH: Path = Path(__file__).resolve().parents[1] / "data" / "haz_fl_dept.csv"
+
+
+def _parse_hazus_depth_col(col: str) -> float:
+    """Parse Hazus depth column format (e.g. 'ft04m' to -4.0, 'ft12_5' to 12.5)."""
+    s = col.replace("ft", "")
+    is_neg = False
+    if s.endswith("m"):
+        is_neg = True
+        s = s[:-1]
+    s = s.replace("_", ".")
+    val = float(s)
+    return -val if is_neg else val
+
+
+def _load_hazus_curves(csv_path: Path) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """
+    Load Hazus curves from the official CSV and map them to archetypes.
+    
+    Hazus IDs used:
+      - '1SNB' -> 105 (one floor, no basement, Structure, A-Zone)
+      - '1SWB' -> 106 (one floor, w/ basement, Structure, A-Zone)
+      - '2SNB' -> 107 (two floors, no basement, Structure, A-Zone)
+      - '2SWB' -> 108 (two floors, w/ basement, Structure, A-Zone)
+    """
+    df = pd.read_csv(csv_path, encoding="utf-8-sig")
+    
+    key_to_id = {
+        "1SNB": 105,
+        "1SWB": 106,
+        "2SNB": 107,
+        "2SWB": 108
+    }
+    
+    depth_cols = [c for c in df.columns if c.startswith("ft")]
+    
+    curves = {}
+    for key, dmg_fn_id in key_to_id.items():
+        row_mask = df["DmgFnId"] == dmg_fn_id
+        if not row_mask.any():
+            raise ValueError(f"Hazus DmgFnId {dmg_fn_id} for {key} not found in {csv_path}")
+        
+        # Filter for building structure rows
+        sub = df[row_mask]
+        if "Cover_Class" in sub.columns:
+            sub = sub[sub["Cover_Class"].astype(str).str.lower().str.startswith("bldg")]
+        if sub.empty:
+            sub = df[row_mask]
+        
+        row = sub.iloc[0]
+        
+        valid_cols = []
+        depth_vals = []
+        for col in depth_cols:
+            val = row[col]
+            if pd.isna(val) or val == "NA" or str(val).strip() == "" or str(val).strip() == "nan":
+                continue
+            try:
+                float(val)
+                valid_cols.append(col)
+                depth_vals.append(_parse_hazus_depth_col(col))
+            except ValueError:
+                continue
+        
+        depth_ft = np.array(depth_vals)
+        sort_idx = np.argsort(depth_ft)
+        depth_ft = depth_ft[sort_idx]
+        vals = row[valid_cols].to_numpy(dtype=float)[sort_idx] / 100.0
+        curves[key] = (depth_ft.copy(), vals)
+        
+    return curves
+
+
+def _get_hazus_curves() -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    global _HAZUS_CURVES
+    if _HAZUS_CURVES is None:
+        _HAZUS_CURVES = _load_hazus_curves(_HAZUS_CSV_PATH)
+        print(f"[ddf] loaded {len(_HAZUS_CURVES)} Hazus curves: {sorted(_HAZUS_CURVES.keys())}")
+    return _HAZUS_CURVES
+
+
+def interpolate_damage_hazus(inundation_ft: np.ndarray, ddf_key: str) -> np.ndarray:
+    """Linearly interpolate Hazus damage fraction for a single key."""
+    curves = _get_hazus_curves()
+    depths, fracs = curves[ddf_key]
+    return np.interp(inundation_ft, depths, fracs)
+
+
+def damage_fraction_by_group_hazus(inundation_ft: pd.Series, ddf_keys: pd.Series) -> pd.Series:
+    """Vectorised Hazus damage-fraction lookup across the whole inventory."""
+    out = pd.Series(0.0, index=inundation_ft.index, dtype=float)
+    for key in ddf_keys.unique():
+        curves = _get_hazus_curves()
+        lookup_key = key if key in curves else DEFAULT_DDF_KEY
+        mask = ddf_keys == key
+        out.loc[mask] = interpolate_damage_hazus(inundation_ft.loc[mask].to_numpy(), lookup_key)
+    return out.clip(0.0, 1.0)
+
+
+# --------------------------------------------------------------------------
 # Matching logic (unchanged from before — mirrors UNSAFE's ensemble.py).
 # --------------------------------------------------------------------------
 def assign_ddf_key(num_story: pd.Series, found_type: pd.Series) -> pd.Series:

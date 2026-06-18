@@ -166,12 +166,14 @@ def generate_charts(damaged: gpd.GeoDataFrame,
         flooded_proj.plot(
             ax=ax,
             column="inundation_ft",
-            cmap="Blues",
+            cmap="RdYlBu_r",
+            vmin=0,
+            vmax=15,
             markersize=1.2,
             alpha=0.8,
             zorder=4,
             legend=True,
-            legend_kwds={"label": "Inundation Depth (Feet)", "orientation": "horizontal", "pad": 0.08},
+            legend_kwds={"label": "Inundation Depth (Feet, scale capped at 15ft)", "orientation": "horizontal", "pad": 0.08},
             rasterized=True
         )
     

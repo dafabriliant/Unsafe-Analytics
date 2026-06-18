@@ -35,6 +35,8 @@ import ingest
 import health_check
 import hazard
 import damage
+import report
+import report_pdf
 
 def df_to_markdown(df: pd.DataFrame) -> str:
     """Convert a DataFrame to a markdown table string without optional dependencies."""
@@ -128,54 +130,18 @@ def main():
 
     # 6. Generate comparative summary statistics
     print("\n[Step 6] Calculating comparative EAL summary statistics...")
-    # Group by SOW index to get total EAL for Harris County/Houston for each state of the world
-    sow_totals = ensemble_df.groupby("sow_ind")[["hazus_eal", "naccs_eal"]].sum()
-    
-    # Scale totals to millions of USD
-    sow_totals_m = sow_totals / 1_000_000.0
-
-    stats = []
-    for ddf in ["hazus", "naccs"]:
-        col = f"{ddf}_eal"
-        m = sow_totals_m[col].mean()
-        med = sow_totals_m[col].median()
-        p5 = sow_totals_m[col].quantile(0.05)
-        p95 = sow_totals_m[col].quantile(0.95)
-        stats.append({
-            "DDF Ensemble": ddf.upper(),
-            "Mean EAL ($M)": m,
-            "Median EAL ($M)": med,
-            "5th Percentile ($M)": p5,
-            "95th Percentile ($M)": p95
-        })
-    stats_df = pd.DataFrame(stats)
-    
-    # Format stats table for console display
-    print("\n" + "=" * 65)
-    print(" COMPARATIVE SUMMARY STATISTICS FOR TOTAL EXPECTED ANNUAL LOSS ($M)")
-    print("=" * 65)
-    print(stats_df.to_string(index=False))
-    print("=" * 65 + "\n")
-
-    # Save Markdown report
-    summary_md = f"""# Phase 3 Uncertainty Propagation Summary Report
-
-## Data Health Check Summary
-{df_to_markdown(health_summary)}
-
-## EAL Comparative Statistics ($ Millions)
-{df_to_markdown(stats_df)}
-
-## Key Findings
-- Evaluated **{len(gdf_checked):,}** active structures under uncertainty.
-- Injected parametric uncertainty across **{SOWS}** States of the World (SOWs) using Monte Carlo simulation.
-- Modeled First Floor Elevation (FFE) using a Triangular distribution conditioned on foundation type.
-- Modeled Replacement Structure Value using a Normal distribution with a Coefficient of Variation (CV) of {COEF_VAR}.
-- Calculated EAL values using a trapezoidal rule integration over return periods: 10, 50, 100, 500-year events.
-- Saved full ensemble outputs to `{PATHS.ensemble_pqt.name}` and spatial structures base data to `{PATHS.base_df_pqt.name}`.
-"""
+    summary_md = report.build_summary(ensemble_df, base_df, health_summary)
     PATHS.summary_report.write_text(summary_md, encoding="utf-8")
     print(f"Summary report written to -> {PATHS.summary_report}")
+
+    # 7. Generate premium multi-page PDF report with charts
+    print("\n[Step 7] Generating premium PDF report with data visualizations...")
+    pdf_path = PATHS.outputs_dir / "phase3_summary_report.pdf"
+    try:
+        report_pdf.create_pdf_report(ensemble_df, base_df, health_summary, pdf_path)
+    except Exception as e:
+        print(f"[run_phase3] WARNING: Failed to generate PDF report: {e}")
+
     print("\n[run_phase3] Pipeline completed successfully.\n")
 
 if __name__ == "__main__":
