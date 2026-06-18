@@ -98,13 +98,7 @@ def main(nsi_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
         dry = damaged[damaged["inundation_ft"] <= 0].copy()
         
         flooded_chunks.append(flooded)
-        
-        # Sample dry structures to keep memory extremely low
-        if len(dry) > 5000:
-            dry_sample = dry.sample(n=5000, random_state=42)
-        else:
-            dry_sample = dry
-        dry_chunks.append(dry_sample)
+        dry_chunks.append(dry)
         
         # Aggregate stats by archetype (ddf_key) for this chunk
         chunk_by_key = damaged.groupby("ddf_key").agg(

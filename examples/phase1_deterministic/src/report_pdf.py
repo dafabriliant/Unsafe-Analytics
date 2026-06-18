@@ -129,10 +129,7 @@ def generate_charts(damaged: gpd.GeoDataFrame,
     # Filter to flooded structures (which is a small subset) and sample dry structures
     flooded_raw = damaged[damaged["inundation_ft"] > 0]
     dry_raw = damaged[damaged["inundation_ft"] <= 0]
-    if len(dry_raw) > 20000:
-        dry_sample_raw = dry_raw.sample(n=20000, random_state=42)
-    else:
-        dry_sample_raw = dry_raw
+    dry_sample_raw = dry_raw
         
     # Project ONLY the subset of structures we are plotting
     flooded_proj = flooded_raw.to_crs(plot_crs)
@@ -160,11 +157,11 @@ def generate_charts(damaged: gpd.GeoDataFrame,
         
         harris_boundary.plot(ax=ax, facecolor="#edf2f7", edgecolor="black", linewidth=1.8, zorder=2, label="Harris County")
     
-    # Plot all dry structures as a light gray layer
+    # Plot all dry structures as a light gray layer (rasterized to prevent memory crash)
     if not dry_proj.empty:
-        dry_proj.plot(ax=ax, color="#a0aec0", markersize=0.2, alpha=0.4, zorder=3, label="Dry Structures")
+        dry_proj.plot(ax=ax, color="#a0aec0", markersize=0.2, alpha=0.4, zorder=3, label="Dry Structures", rasterized=True)
     
-    # Plot flooded structures color-coded by depth
+    # Plot flooded structures color-coded by depth (rasterized to prevent memory crash)
     if not flooded_proj.empty:
         flooded_proj.plot(
             ax=ax,
@@ -175,6 +172,7 @@ def generate_charts(damaged: gpd.GeoDataFrame,
             zorder=4,
             legend=True,
             legend_kwds={"label": "Inundation Depth (Feet)", "orientation": "horizontal", "pad": 0.08},
+            rasterized=True
         )
     
     ax.set_title("Spatial Distribution of Flooded Structures\nin Harris County (Houston, TX)", fontsize=13, fontweight='bold', pad=15)

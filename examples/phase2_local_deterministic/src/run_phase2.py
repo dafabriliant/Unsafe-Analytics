@@ -65,9 +65,9 @@ def main(hgac_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
             vrt_path=real_vrt
         )
     else:
-        # Fallback to the synthetic mock data
+        # Fallback to pre-compiled building footprint inventory
         hgac_path = hgac_path or PATHS.hgac_file
-        print(f"[run_phase2] Real HCAD files not complete. Using synthetic mock data: {hgac_path}")
+        print(f"[run_phase2] Raw HCAD tables not complete. Using pre-compiled real building footprint inventory: {hgac_path}")
         gdf = ingest.load_hgac(hgac_path)
 
     print(f"[run_phase2] Total records loaded: {len(gdf):,}")

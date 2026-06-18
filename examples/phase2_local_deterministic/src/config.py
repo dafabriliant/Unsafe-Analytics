@@ -73,14 +73,25 @@ class Paths:
         # Default points to our synthetic GPKG inside the data directory
         self.hgac_file = self.root / "data" / "hgac_harris_county.gpkg"
         # Reuses the same depth raster grid via GDAL OpenFileGDB connection string
-        local_gdb = self.root / "data" / "harvey_grid_harris.tif"
-        converted_tif = self.root / "data" / "harvey_grid_harris_converted.tif"
-        if converted_tif.exists():
-            self.depth_raster = str(converted_tif)
-        elif local_gdb.exists():
-            self.depth_raster = "OpenFileGDB:" + str(local_gdb) + ":Depth_01pct"
+        phase1_gdb = self.root.parent / "phase1_deterministic" / "data" / "Harvey_Depths_3m_Final.gdb"
+        phase1_gdb_readable = (phase1_gdb / "a00000021.gdbtable").exists()
+        phase1_tif = self.root.parent / "phase1_deterministic" / "data" / "harvey_depth.tif"
+        phase1_harris2 = self.root.parent / "phase1_deterministic" / "data" / "harvey_grid_harris-2.tif"
+        if phase1_tif.exists():
+            self.depth_raster = str(phase1_tif)
+        elif phase1_harris2.exists():
+            self.depth_raster = "OpenFileGDB:" + str(phase1_harris2) + ":Depth_01pct"
+        elif phase1_gdb_readable:
+            self.depth_raster = "OpenFileGDB:" + str(phase1_gdb) + ":Harvey_Depths_3m_v3"
         else:
-            self.depth_raster = "OpenFileGDB:" + str(self.root.parent / "phase1_deterministic" / "data" / "harvey_grid_harris.tif") + ":Depth_01pct"
+            local_gdb = self.root / "data" / "harvey_grid_harris.tif"
+            converted_tif = self.root / "data" / "harvey_grid_harris_converted.tif"
+            if converted_tif.exists():
+                self.depth_raster = str(converted_tif)
+            elif local_gdb.exists():
+                self.depth_raster = "OpenFileGDB:" + str(local_gdb) + ":Depth_01pct"
+            else:
+                self.depth_raster = "OpenFileGDB:" + str(self.root.parent / "phase1_deterministic" / "harvey_grid_harris.tif") + ":Depth_01pct"
         self.out_dir = self.root / "outputs"
         self.out_gpkg = self.out_dir / "damage_per_structure_local.gpkg"
         self.out_summary = self.out_dir / "phase2_summary.md"

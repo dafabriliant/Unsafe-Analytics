@@ -76,13 +76,80 @@ def compute_damage_ensemble(gdf: gpd.GeoDataFrame, depth_df: pd.DataFrame) -> pd
     # 3. Call the core get_loss_ensemble function
     # Note: depths_df index/id_column must match base_df's index.
     # depths_df columns must match those in depth_df (which are "500", "100", "50", "10")
-    print(f"[damage] Executing core loss ensemble for {len(base_df):,} structures and {SOWS} SOWs...")
-    ens_df = get_loss_ensemble(
-        structures_df=base_df,
-        depths_df=depth_df,
-        config=run_config,
-        vuln_dir=PATHS.vuln_dir_i
+    exposed_depths = depth_df[depth_df.sum(axis=1) > 0]
+    if len(exposed_depths) == 0:
+        print("[damage] WARNING: No structures are exposed to flooding (depth > 0). Generating zero-loss ensemble...")
+        # Create zero-loss ensemble for the base_df structures
+        repeated_df = base_df.loc[np.repeat(base_df.index, SOWS)].reset_index()
+        
+        # Add simulated characteristics
+        repeated_df["ffe"] = 1.0 # default FFE
+        repeated_df["ffe_el"] = repeated_df["ground_elev"] + repeated_df["ffe"]
+        repeated_df["val_s"] = repeated_df["val_struct"]
+        repeated_df["stories"] = repeated_df["stories"].astype(str) + "S"
+        repeated_df["fnd_type"] = repeated_df["found_type"]
+        repeated_df["sow_ind"] = np.arange(len(repeated_df)) % SOWS
+        
+        # Add zero-losses and zero-EALs
+        for ddf in DDFS:
+            for rp in depth_df.columns:
+                repeated_df[f"{ddf}_loss_{rp}"] = 0.0
+            repeated_df[f"{ddf}_eal"] = 0.0
+            
+        # Select and order final columns to match the standard output
+        loss_cols = [f"{ddf}_loss_{rp}" for ddf in DDFS for rp in depth_df.columns]
+        eal_cols = [f"{ddf}_eal" for ddf in DDFS]
+        final_cols = ["fd_id"] + loss_cols + ["stories", "fnd_type", "ffe", "val_s", "sow_ind", "ground_elev", "ffe_el"] + eal_cols
+        
+        if "fd_id" not in repeated_df.columns:
+            repeated_df["fd_id"] = repeated_df["bldg_id"]
+            
+        return repeated_df[final_cols].reset_index(drop=True)
+
+    batch_size = 10000
+    num_exposed = len(exposed_depths)
+    print(f"[damage] Executing core loss ensemble for {num_exposed:,} exposed structures in batches of {batch_size}...")
+
+    # Pre-calculate found_param and stories_param from base_df to save memory and ensure tract consistency
+    struct_tot = base_df[base_df["found_type"].isin(["B", "C", "S"])]
+    
+    found_sum = struct_tot.groupby(["tract_id", "found_type"]).size()
+    found_prop = found_sum / struct_tot.groupby(["tract_id"]).size()
+    found_param = (
+        found_prop.reset_index()
+        .pivot(index="tract_id", columns="found_type", values=0)
+        .fillna(0)
     )
+    
+    stories_sum = struct_tot.groupby(["tract_id", "num_story"]).size()
+    stories_prop = stories_sum / struct_tot.groupby(["tract_id"]).size()
+    stories_param = (
+        stories_prop.reset_index()
+        .pivot(index="tract_id", columns="num_story", values=0)
+        .fillna(0)
+    )
+    
+    # Convert base_df to a plain pandas DataFrame and drop geometry to save memory
+    base_df_pd = pd.DataFrame(base_df.drop(columns="geometry", errors="ignore"))
+    
+    # Run in batches
+    ens_chunks = []
+    for i in range(0, num_exposed, batch_size):
+        batch_depths = exposed_depths.iloc[i : i + batch_size]
+        
+        # Pass copies of pre-computed params to avoid in-place modifications across batches
+        run_config["found_param"] = found_param.copy()
+        run_config["stories_param"] = stories_param.copy()
+        
+        chunk_ens = get_loss_ensemble(
+            structures_df=base_df_pd,
+            depths_df=batch_depths,
+            config=run_config,
+            vuln_dir=PATHS.vuln_dir_i
+        )
+        ens_chunks.append(chunk_ens)
+        
+    ens_df = pd.concat(ens_chunks, ignore_index=True)
 
     # Map ground_elev from input building inventory to calculation ensemble and calculate absolute FFE (ffe_el)
     ground_elev_lookup = base_df["ground_elev"].to_dict()

@@ -79,8 +79,23 @@ class Paths:
     out_flags: Path = field(init=False)        # flagged records from health check
 
     def __post_init__(self):
-        self.nsi_file = self.root / "data" / "nsi_houston.geojson"
-        self.depth_raster = self.root / "data" / "harvey_depth.tif"
+        harris_nsi = self.root / "data" / "nsi_harris_county.geojson" / "nsi_sf.gpkg"
+        if harris_nsi.exists():
+            self.nsi_file = harris_nsi
+        else:
+            self.nsi_file = self.root / "data" / "nsi_houston.geojson"
+        tif_path = self.root / "data" / "harvey_depth.tif"
+        new_gdb = self.root / "data" / "Harvey_Depths_3m_Final.gdb"
+        new_gdb_readable = (new_gdb / "a00000021.gdbtable").exists()
+        harris2_gdb = self.root / "data" / "harvey_grid_harris-2.tif"
+        if tif_path.exists():
+            self.depth_raster = tif_path
+        elif harris2_gdb.exists():
+            self.depth_raster = "OpenFileGDB:" + str(harris2_gdb) + ":Depth_01pct"
+        elif new_gdb_readable:
+            self.depth_raster = "OpenFileGDB:" + str(new_gdb) + ":Harvey_Depths_3m_v3"
+        else:
+            self.depth_raster = "OpenFileGDB:" + str(self.root / "harvey_grid_harris.tif") + ":Depth_01pct"
         self.out_dir = self.root / "outputs"
         self.out_gpkg = self.out_dir / "damage_per_structure.gpkg"
         self.out_summary = self.out_dir / "phase1_summary.md"

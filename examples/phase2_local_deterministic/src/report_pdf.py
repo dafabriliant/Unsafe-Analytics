@@ -121,13 +121,26 @@ def generate_charts(damaged: gpd.GeoDataFrame,
     
     # Target CRS: Analysis UTM Zone 15N (EPSG:32615) for correct proportions
     plot_crs = "EPSG:32615"
-    damaged_proj = damaged.to_crs(plot_crs)
     
-    # Try to load official Harris County boundary from US Census TIGER shapefile
+    # Filter to flooded structures (which is a small subset) and dry structures
+    flooded_raw = damaged[damaged["inundation_ft"] > 0]
+    dry_raw = damaged[damaged["inundation_ft"] <= 0]
+    
+    # Project ONLY the subset of structures we are plotting
+    flooded_proj = flooded_raw.to_crs(plot_crs)
+    dry_proj = dry_raw.to_crs(plot_crs)
+    
+    # Try to load local Harris County boundary to avoid heavy network requests & memory usage
+    harris_boundary_path = Path(__file__).parent.parent.parent / "phase1_deterministic" / "data" / "harris_boundary.geojson"
     try:
-        counties_df = gpd.read_file("https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_county_20m.zip")
-        harris_boundary = counties_df[counties_df["GEOID"] == "48201"].to_crs(plot_crs)
-        neighbors = counties_df[counties_df["STATEFP"] == "48"].to_crs(plot_crs)
+        if harris_boundary_path.exists():
+            harris_boundary = gpd.read_file(harris_boundary_path).to_crs(plot_crs)
+            neighbors = None
+        else:
+            # Fallback to downloading
+            counties_df = gpd.read_file("https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_county_20m.zip")
+            harris_boundary = counties_df[counties_df["GEOID"] == "48201"].to_crs(plot_crs)
+            neighbors = counties_df[counties_df["STATEFP"] == "48"].to_crs(plot_crs)
     except Exception:
         harris_boundary = None
         neighbors = None
@@ -139,30 +152,26 @@ def generate_charts(damaged: gpd.GeoDataFrame,
         ax.set_xlim(minx - dx, maxx + dx)
         ax.set_ylim(miny - dy, maxy + dy)
         
-        neighbors.plot(ax=ax, facecolor="#f7fafc", edgecolor="#cbd5e0", linewidth=0.8, zorder=1)
+        if neighbors is not None and not neighbors.empty:
+            neighbors.plot(ax=ax, facecolor="#f7fafc", edgecolor="#cbd5e0", linewidth=0.8, zorder=1)
         harris_boundary.plot(ax=ax, facecolor="#edf2f7", edgecolor="black", linewidth=1.8, zorder=2, label="Harris County")
     
-    # Filter to flooded structures
-    flooded = damaged_proj[damaged_proj["inundation_ft"] > 0]
+    # Plot all dry structures as a light gray layer (rasterized to prevent memory crash)
+    if not dry_proj.empty:
+        dry_proj.plot(ax=ax, color="#a0aec0", markersize=0.2, alpha=0.4, zorder=3, label="Dry Structures", rasterized=True)
     
-    # Plot all structures as a light gray layer
-    if len(damaged_proj) > 20000:
-        base_sample = damaged_proj.sample(n=20000, random_state=42)
-    else:
-        base_sample = damaged_proj
-    base_sample.plot(ax=ax, color="#a0aec0", markersize=0.5, alpha=0.4, zorder=3, label="Dry Structures")
-    
-    # Plot flooded structures color-coded by depth
-    if not flooded.empty:
-        flooded.plot(
+    # Plot flooded structures color-coded by depth (rasterized to prevent memory crash)
+    if not flooded_proj.empty:
+        flooded_proj.plot(
             ax=ax,
             column="inundation_ft",
             cmap="Blues",
-            markersize=3.0,
+            markersize=1.2,
             alpha=0.8,
             zorder=4,
             legend=True,
             legend_kwds={"label": "Inundation Depth (Feet)", "orientation": "horizontal", "pad": 0.08},
+            rasterized=True
         )
     
     ax.set_title("Spatial Distribution of Flooded Structures\nin Harris County (Houston, TX)", fontsize=13, fontweight='bold', pad=15)

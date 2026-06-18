@@ -2,7 +2,7 @@
 # Harris County / Houston, TX case study using HGAC local building inventory
 
 # Coordinate reference systems
-hgac_crs: "EPSG:4326"       # Input building inventory CRS (WGS84)
+hgac_crs: "EPSG:2278"       # Input building inventory CRS (NAD83 / Texas South Central ftUS)
 analysis_crs: "EPSG:32615"   # Harris County UTM Zone 15N (meters)
 haz_crs: "EPSG:32615"        # Harvey grid CRS is projected (UTM Zone 15N)
 

@@ -37,10 +37,10 @@ class Paths:
 
     def __post_init__(self):
         self.phase2_data_dir = self.root.parent / "phase2_local_deterministic" / "data"
-        self.hgac_file = self.phase2_data_dir / "hgac_harris_county.gpkg"
         self.depth_raster = self.root.parent / "phase1_deterministic" / "harvey_grid_harris.tif"
         
         self.data_dir = self.root / "data"
+        self.hgac_file = self.phase2_data_dir / "hgac_harris_county.gpkg"
         self.vuln_dir_uz = self.phase2_data_dir
         self.vuln_dir_i = self.data_dir / "interim" / "vuln"
         self.results_dir = self.data_dir / "results"

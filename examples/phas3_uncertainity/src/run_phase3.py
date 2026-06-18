@@ -53,6 +53,16 @@ def df_to_markdown(df: pd.DataFrame) -> str:
     return "\n".join([header, separator] + rows)
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="Run Phase 3 pipeline with uncertainty propagation")
+    parser.add_argument(
+        "--limit", 
+        type=int, 
+        default=1000, 
+        help="Limit the number of structures loaded (default: 1000). Set to 0 to run for all structures."
+    )
+    args = parser.parse_args()
+
     print("=" * 65)
     print(" STARTING PHASE 3: UNSAFE WITH UNCERTAINTY PROPAGATION")
     print("=" * 65)
@@ -70,8 +80,7 @@ def main():
 
     # 2. Ingest local HGAC building dataset
     print(f"\n[Step 2] Loading local HGAC dataset from: {PATHS.hgac_file}")
-    # Pass data.csv path for USGS DEM remote sampling and caching
-    gdf = ingest.load_hgac(PATHS.hgac_file, csv_path=PATHS.data_dir / "data.csv")
+    gdf = ingest.load_hgac(PATHS.hgac_file, limit=args.limit)
     print(f"  Total raw structures loaded: {len(gdf):,}")
 
     # Filter out active structures

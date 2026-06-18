@@ -69,9 +69,14 @@ def _load_naccs_curves(csv_path: str | Path) -> dict[str, tuple[np.ndarray, np.n
     curves = {}
     for _, row in ml.iterrows():
         occ = row["Occupancy"]              # e.g. "RES1-1SNB"
-        # Extract the short key: everything after "RES1-" (or full if no dash).
-        if "-" in occ:
-            key = occ.split("-", 1)[1]      # "1SNB", "2SWB", etc.
+        if occ.startswith("RES1-"):
+            key = occ.replace("RES1-", "")
+        elif occ.startswith("RES3A-"):
+            key = occ.replace("RES", "")
+        elif occ.startswith("COM-"):
+            key = occ.replace("COM-", "")
+        elif occ.startswith("RES-"):
+            key = occ.replace("RES-", "")
         else:
             key = occ
         # Damage values as fraction (CSV is in percent 0-100 -> divide by 100).
