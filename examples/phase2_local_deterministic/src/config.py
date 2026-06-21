@@ -72,7 +72,7 @@ class Paths:
     def __post_init__(self):
         # Default points to our synthetic GPKG inside the data directory
         self.hgac_file = self.root / "data" / "hgac_harris_county.gpkg"
-        phase1_gdb = Path("/Users/general/Documents/Azkal-Unsafe-Research/database/Harvey_Depths_3m_Final.gdb")
+        phase1_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
         self.depth_raster = "OpenFileGDB:" + str(phase1_gdb) + ":Harvey_Depths_3m_v3"
         self.out_dir = self.root / "outputs"
         self.out_gpkg = self.out_dir / "damage_per_structure_local.gpkg"

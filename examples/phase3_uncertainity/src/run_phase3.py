@@ -88,6 +88,9 @@ def main():
     # Filter out active structures
     gdf = ingest.filter_active_structures(gdf)
     
+    # Keep only residential single & multi family structures
+    gdf = ingest.filter_residential_structures(gdf)
+    
     # Run data health check
     gdf_checked, health_summary = health_check.run_health_check(gdf)
 

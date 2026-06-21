@@ -30,4 +30,5 @@ ddfs: ["hazus", "naccs"]
 # "02"  = 2.0% annual chance = 50-year return period
 # "10"  = 10.0% annual chance = 10-year return period
 RPs: ["0_2", "01", "02", "10"]
-haz_filename: "Depth_{rp}pct"
+haz_filename: "Harvey_Depths_3m_v3"
+

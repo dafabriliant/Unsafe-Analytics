@@ -37,7 +37,7 @@ class Paths:
 
     def __post_init__(self):
         self.phase2_data_dir = self.root.parent / "phase2_local_deterministic" / "data"
-        self.depth_raster = self.root.parent / "phase1_deterministic" / "harvey_grid_harris.tif"
+        self.depth_raster = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
         
         self.data_dir = self.root / "data"
         self.hgac_file = self.phase2_data_dir / "hgac_harris_county.gpkg"

@@ -80,3 +80,12 @@ def filter_active_structures(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     print(f"[ingest] active structures filter: "
           f"{n_after}/{n_before} kept, {n_before - n_after} vacant dropped.")
     return gdf.loc[keep].copy()
+
+def filter_residential_structures(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Filter to keep only Single Family and Multi-Family residential structures (SFR, MFR)."""
+    keep = gdf["land_use"].astype(str).str.upper().isin(["SFR", "MFR"])
+    n_before, n_after = len(gdf), int(keep.sum())
+    print(f"[ingest] residential single & multi family filter: "
+          f"{n_after}/{n_before} kept, {n_before - n_after} non-residential/other dropped.")
+    return gdf.loc[keep].copy()
+

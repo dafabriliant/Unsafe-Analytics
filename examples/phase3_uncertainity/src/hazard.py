@@ -68,12 +68,21 @@ def sample_all_depths(gdf: gpd.GeoDataFrame) -> pd.DataFrame:
     sorted_coords = [item[0] for item in coords_sorted_idx]
     sorted_indices = [item[1] for item in coords_sorted_idx]
 
+    # Cache sampled depths by connection string to avoid duplicate raster reads
+    sampled_cache = {}
+
     for rp in RPS:
         # Construct the connection string for OpenFileGDB
         # e.g. OpenFileGDB:/path/to/harvey_grid_harris.tif:Depth_01pct
         layer_name = HAZ_FILENAME.format(rp=rp)
         conn_str = f"OpenFileGDB:{gdb_path}:{layer_name}"
         
+        if conn_str in sampled_cache:
+            print(f"  Reusing cached depths for return period {rp} ({layer_name})")
+            depths = pd.Series(sampled_cache[conn_str], index=g["fd_id"], name=rp)
+            depth_list.append(depths)
+            continue
+            
         try:
             with rasterio.open(conn_str) as src:
                 nodata = src.nodata
@@ -96,6 +105,9 @@ def sample_all_depths(gdf: gpd.GeoDataFrame) -> pd.DataFrame:
                 if DEPTH_RASTER_UNITS == "m":
                     sampled = sampled * MTR_TO_FT
                     
+                # Cache the cleaned, converted array
+                sampled_cache[conn_str] = sampled
+                
                 depths = pd.Series(sampled, index=g["fd_id"], name=rp)
                 depth_list.append(depths)
                 print(f"  Sampled return period {rp} ({layer_name})")

@@ -31,7 +31,7 @@ def load_hgac(path: str | Path, crs_in: str = HGAC_CRS) -> gpd.GeoDataFrame:
     Load HGAC local inventory data from GeoPackage/Shapefile (fallback).
     """
     path = Path(path)
-    gdf = gpd.read_file(path)
+    gdf = gpd.read_file(path, engine="pyogrio")
 
     if gdf.crs is None:
         gdf = gdf.set_crs(crs_in)

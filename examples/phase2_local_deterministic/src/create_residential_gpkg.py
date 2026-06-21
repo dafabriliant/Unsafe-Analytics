@@ -6,12 +6,12 @@ import numpy as np
 import pyogrio
 
 def main():
-    root = Path(__file__).resolve().parents[1]
-    data_dir = root / "data"
+    phase2_root = Path(__file__).resolve().parents[1]
+    phase1_data = Path(__file__).resolve().parents[2] / "phase1_deterministic" / "data"
     
-    parcel_path = data_dir / "Parcels_2025_Oct" / "Parcels_2025_Oct" / "Parcels.shp"
-    building_path = data_dir / "Real_building_land" / "building_res.txt"
-    output_path = data_dir / "hgac_harris_county.gpkg"
+    parcel_path = phase1_data / "Parcels_2025_Oct" / "Parcels_2025_Oct" / "Parcels.shp"
+    building_path = phase1_data / "Real_building_land" / "building_res.txt"
+    output_path = phase2_root / "data" / "hgac_harris_county.gpkg"
     
     print(f"Source Parcel Shapefile: {parcel_path}")
     print(f"Source Building file:   {building_path}")

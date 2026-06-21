@@ -10,14 +10,49 @@ from __future__ import annotations
 import geopandas as gpd
 import pandas as pd
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import gc
 
 from unsafe.ensemble import get_loss_ensemble
 from unsafe.ddfs import get_eal
 from config import PATHS, SOWS, COEF_VAR, FFE_DICT, DDFS
 
-def compute_damage_ensemble(gdf: gpd.GeoDataFrame, depth_df: pd.DataFrame) -> pd.DataFrame:
+class AggregatedEnsemble:
+    """Mock ensemble class that mimics a pandas DataFrame for reporting, containing pre-aggregated EAL stats."""
+    def __init__(self, mean_eal: pd.DataFrame, sow_totals: pd.DataFrame):
+        self.mean_eal = mean_eal
+        self.sow_totals = sow_totals
+
+    def to_parquet(self, path, **kwargs):
+        print(f"[damage] Full realizations already saved incrementally to {path}")
+
+    def groupby(self, by):
+        if by == "sow_ind":
+            return GroupByMock(self.sow_totals)
+        elif by == "fd_id":
+            return GroupByMock(self.mean_eal)
+        else:
+            raise ValueError(f"Unexpected groupby parameter: {by}")
+
+class GroupByMock:
+    """Mock groupby result returned by AggregatedEnsemble."""
+    def __init__(self, df: pd.DataFrame):
+        self.df = df
+
+    def __getitem__(self, cols):
+        return GroupByMock(self.df[cols])
+
+    def sum(self):
+        return self.df
+
+    def mean(self):
+        return self.df
+
+def compute_damage_ensemble(gdf: gpd.GeoDataFrame, depth_df: pd.DataFrame) -> AggregatedEnsemble | pd.DataFrame:
     """
     Compute damage realizations and Expected Annual Loss (EAL) across 1,000 SOWs.
+    Saves full realizations incrementally to Parquet to save memory.
 
     Parameters
     ----------
@@ -28,9 +63,8 @@ def compute_damage_ensemble(gdf: gpd.GeoDataFrame, depth_df: pd.DataFrame) -> pd
 
     Returns
     -------
-    pd.DataFrame
-        Ensemble database with 1,000 SOW realizations per structure,
-        including simulated characteristics, losses, and EAL estimates.
+    AggregatedEnsemble
+        Mock ensemble object wrapping pre-aggregated EAL stats per structure and per SOW.
     """
     base_df = gdf.copy()
 
@@ -110,7 +144,7 @@ def compute_damage_ensemble(gdf: gpd.GeoDataFrame, depth_df: pd.DataFrame) -> pd
             
         return repeated_df[final_cols].reset_index(drop=True)
 
-    batch_size = 10000
+    batch_size = 1000
     num_exposed = len(exposed_depths)
     print(f"[damage] Executing core loss ensemble for {num_exposed:,} exposed structures in batches of {batch_size}...")
 
@@ -135,12 +169,18 @@ def compute_damage_ensemble(gdf: gpd.GeoDataFrame, depth_df: pd.DataFrame) -> pd
     
     # Convert base_df to a plain pandas DataFrame and drop geometry to save memory
     base_df_pd = pd.DataFrame(base_df.drop(columns="geometry", errors="ignore"))
-    
+    ground_elev_lookup = base_df["ground_elev"].to_dict()
+
+    # Track pre-aggregated data metrics across batches
+    mean_eal_list = []
+    total_sow_totals = None
+    writer = None
+
     # Run in batches
-    ens_chunks = []
     for i in range(0, num_exposed, batch_size):
         batch_depths = exposed_depths.iloc[i : i + batch_size]
-        
+        print(f"  Processing batch {i // batch_size + 1} / {int(np.ceil(num_exposed / batch_size))}...")
+
         # Pass copies of pre-computed params to avoid in-place modifications across batches
         run_config["found_param"] = found_param.copy()
         run_config["stories_param"] = stories_param.copy()
@@ -151,39 +191,62 @@ def compute_damage_ensemble(gdf: gpd.GeoDataFrame, depth_df: pd.DataFrame) -> pd
             config=run_config,
             vuln_dir=PATHS.vuln_dir_i
         )
-        ens_chunks.append(chunk_ens)
         
-    ens_df = pd.concat(ens_chunks, ignore_index=True)
+        # Map ground_elev and calculate absolute FFE (ffe_el)
+        chunk_ens["ground_elev"] = chunk_ens["fd_id"].map(ground_elev_lookup)
+        chunk_ens["ffe_el"] = chunk_ens["ground_elev"] + chunk_ens["ffe"]
 
-    # Map ground_elev from input building inventory to calculation ensemble and calculate absolute FFE (ffe_el)
-    ground_elev_lookup = base_df["ground_elev"].to_dict()
-    ens_df["ground_elev"] = ens_df["fd_id"].map(ground_elev_lookup)
-    ens_df["ffe_el"] = ens_df["ground_elev"] + ens_df["ffe"]
+        # Integrate Expected Annual Loss (EAL) across return periods
+        chunk_eals = {}
+        for ddf in DDFS:
+            col_sub = [x for x in chunk_ens.columns if ddf + "_loss" in x]
+            loss_sub = chunk_ens[col_sub].copy()
+            
+            # Rename columns to match what get_eal expects (e.g. loss_500, loss_100, etc.)
+            loss_sub.columns = ["_".join(x.split("_")[1:]) for x in col_sub]
+            
+            # Extract return periods from names and sort them
+            ret_per_ints = [int(x.split("_")[-1]) for x in col_sub]
+            rp_list = sorted(ret_per_ints)
+            
+            # Calculate EAL using core library get_eal
+            chunk_eals[ddf] = get_eal(loss_sub, rp_list)
+            
+        chunk_eals_df = pd.DataFrame.from_dict(chunk_eals)
+        chunk_eals_df.columns = [x + "_eal" for x in chunk_eals_df.columns]
+        
+        chunk_ens_out = pd.concat([chunk_ens, chunk_eals_df], axis=1)
+        chunk_ens_out = chunk_ens_out.reset_index(drop=True)
 
-    # 4. Integrate Expected Annual Loss (EAL) across return periods
-    # get_eal expects columns of the form: loss_10, loss_50, loss_100, loss_500
-    print("[damage] Integrating Expected Annual Loss (EAL) via trapezoidal rule...")
-    eals = {}
-    for ddf in DDFS:
-        col_sub = [x for x in ens_df.columns if ddf + "_loss" in x]
-        loss_sub = ens_df[col_sub].copy()
-        
-        # Rename columns to match what get_eal expects (e.g. loss_500, loss_100, etc.)
-        loss_sub.columns = ["_".join(x.split("_")[1:]) for x in col_sub]
-        
-        # Extract return periods from names and sort them
-        ret_per_ints = [int(x.split("_")[-1]) for x in col_sub]
-        rp_list = sorted(ret_per_ints)
-        
-        # Calculate EAL using core library get_eal
-        eals[ddf] = get_eal(loss_sub, rp_list)
-        
-    # Append EAL columns to ensemble dataframe
-    eals_df = pd.DataFrame.from_dict(eals)
-    eals_df.columns = [x + "_eal" for x in eals_df.columns]
-    
-    # Concat results and reset index to avoid mixed-type Arrow serialization issues
-    ens_df_out = pd.concat([ens_df, eals_df], axis=1)
-    ens_df_out = ens_df_out.reset_index(drop=True)
-    
-    return ens_df_out
+        # 1. Save this batch incrementally to disk
+        table = pa.Table.from_pandas(chunk_ens_out, preserve_index=False)
+        if writer is None:
+            writer = pq.ParquetWriter(str(PATHS.ensemble_pqt), table.schema, compression='snappy')
+        writer.write_table(table)
+
+        # 2. Accumulate mean EAL per structure (aggregated shape is batch_size)
+        chunk_mean = chunk_ens_out.groupby("fd_id")[["hazus_eal", "naccs_eal"]].mean()
+        mean_eal_list.append(chunk_mean)
+
+        # 3. Accumulate sum of EAL per SOW (aggregated shape is always 1,000)
+        chunk_sow = chunk_ens_out.groupby("sow_ind")[["hazus_eal", "naccs_eal"]].sum()
+        if total_sow_totals is None:
+            total_sow_totals = chunk_sow
+        else:
+            total_sow_totals = total_sow_totals.add(chunk_sow, fill_value=0.0)
+
+        # Force garbage collection to free up memory from this chunk immediately
+        del chunk_ens, chunk_eals_df, chunk_ens_out, table
+        gc.collect()
+
+    # Close the incremental Parquet writer
+    if writer is not None:
+        writer.close()
+
+    print("[damage] Incremental simulation and Parquet writing completed successfully.")
+
+    # Consolidate mean EAL lists
+    mean_eal = pd.concat(mean_eal_list)
+
+    return AggregatedEnsemble(mean_eal, total_sow_totals)
+

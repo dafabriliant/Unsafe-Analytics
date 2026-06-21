@@ -84,7 +84,7 @@ class Paths:
             self.nsi_file = harris_nsi
         else:
             self.nsi_file = self.root / "data" / "nsi_houston.geojson"
-        new_gdb = Path("/Users/general/Documents/Azkal-Unsafe-Research/database/Harvey_Depths_3m_Final.gdb")
+        new_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
         self.depth_raster = "OpenFileGDB:" + str(new_gdb) + ":Harvey_Depths_3m_v3"
         self.out_dir = self.root / "outputs"
         self.out_gpkg = self.out_dir / "damage_per_structure.gpkg"
