@@ -57,6 +57,14 @@ def main(nsi_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
         "flag_any": 0
     }
     
+    # Load Census Tracts for spatial ranking
+    tracts_gpkg = r"d:\Kuliahhh\SEMSTER 6\GIS\database\clipped_tract_bayou.gpkg"
+    print(f"Loading Census Tracts from {tracts_gpkg}...")
+    tracts = gpd.read_file(tracts_gpkg)
+    # Project tracts to match NSI CRS (EPSG:4326)
+    tracts_nsi = tracts.to_crs("EPSG:4326")[["GEOID", "NAMELSAD", "geometry"]]
+    tract_stats_accum = []
+    
     # Overwrite the output files on the first chunk write, then append
     first_write = True
     
@@ -93,6 +101,20 @@ def main(nsi_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
         # 4) Deterministic damage engine
         damaged = damage.compute_damage(gdf, depth_col="depth_raw", depth_units=depth_units)
         
+        # Perform spatial join with census tracts to assign tract attributes to each structure
+        joined = gpd.sjoin(damaged, tracts_nsi, how="left", predicate="within")
+        damaged["GEOID"] = joined["GEOID"]
+        damaged["NAMELSAD"] = joined["NAMELSAD"]
+        
+        # Accumulate tract-level stats for this chunk
+        chunk_tract_stats = joined.groupby(["GEOID", "NAMELSAD"], dropna=False).agg(
+            n=("damage_usd", "size"),
+            flooded=("inundation_ft", lambda s: int((s > 0).sum())),
+            total_naccs=("damage_usd", "sum"),
+            total_hazus=("damage_usd_hazus", "sum")
+        ).reset_index()
+        tract_stats_accum.append(chunk_tract_stats)
+        
         # Separate flooded vs dry to save memory
         flooded = damaged[damaged["inundation_ft"] > 0].copy()
         dry = damaged[damaged["inundation_ft"] <= 0].copy()
@@ -124,8 +146,8 @@ def main(nsi_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
         )
         
         first_write = False
-
-    # After loop: combine accumulated items
+ 
+     # After loop: combine accumulated items
     print("\n--- Processing completed. Aggregating summary statistics... ---")
     
     # Combine flooded structures and sample dry structures
@@ -162,16 +184,40 @@ def main(nsi_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
         print(f"  {r['check']:<38} {r['n_flagged']:>7,}  ({r['pct']:>4}%)")
     print("=" * 56 + "\n")
     
+    # Combine tract statistics and calculate rank
+    combined_tract_stats = pd.concat(tract_stats_accum).groupby(["GEOID", "NAMELSAD"], dropna=False).sum().reset_index()
+    combined_tract_stats = combined_tract_stats.sort_values("total_naccs", ascending=False).reset_index(drop=True)
+    combined_tract_stats["rank"] = combined_tract_stats.index + 1
+    
+    # Save the ranked tracts as a new layer in the output GPKG
+    from config import ANALYSIS_CRS
+    print(f"Saving ranked tracts layer 'tracts_ranked' to {PATHS.out_gpkg}...")
+    ranked_tracts_gdf = tracts.merge(combined_tract_stats, on=["GEOID", "NAMELSAD"], how="left")
+    ranked_tracts_gdf["rank"] = ranked_tracts_gdf["rank"].fillna(-1).astype(int)
+    ranked_tracts_gdf["total_naccs"] = ranked_tracts_gdf["total_naccs"].fillna(0.0)
+    ranked_tracts_gdf["total_hazus"] = ranked_tracts_gdf["total_hazus"].fillna(0.0)
+    ranked_tracts_gdf["n"] = ranked_tracts_gdf["n"].fillna(0).astype(int)
+    ranked_tracts_gdf["flooded"] = ranked_tracts_gdf["flooded"].fillna(0).astype(int)
+    
+    ranked_tracts_gdf = ranked_tracts_gdf.to_crs(ANALYSIS_CRS)
+    ranked_tracts_gdf.to_file(PATHS.out_gpkg, layer="tracts_ranked", driver="GPKG", mode="a", engine="pyogrio")
+    
     # 5) Outputs: summary markdown report
     combined_by_archetype = pd.concat(by_archetype_accum).groupby("ddf_key").sum().reset_index()
-    summary_md = report.build_summary_combined(combined_by_archetype, flags_summary_df, total_features, len(all_flooded))
+    summary_md = report.build_summary_combined(
+        by_key=combined_by_archetype,
+        flags_summary=flags_summary_df,
+        total_structures=total_features,
+        total_flooded=len(all_flooded),
+        tract_stats=combined_tract_stats
+    )
     with open(PATHS.out_summary, "w", encoding="utf-8") as f:
         f.write(summary_md)
     print(f"[report] wrote summary    -> {PATHS.out_summary}")
     
     # 6) Premium PDF report with charts
     import report_pdf
-    report_pdf.create_pdf_report(report_gdf, flags_summary_df, PATHS.out_pdf)
+    report_pdf.create_pdf_report(report_gdf, flags_summary_df, PATHS.out_pdf, tract_stats=combined_tract_stats)
 
     print("\n[run_phase1] done.")
     return report_gdf

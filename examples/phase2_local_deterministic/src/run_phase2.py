@@ -75,6 +75,19 @@ def main(hgac_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
     # 2) Filter active structures (exclude VAC landuse)
     gdf = ingest.filter_active_structures(gdf)
 
+    # Load Census Tracts for spatial ranking
+    import geopandas as gpd
+    tracts_gpkg = r"d:\Kuliahhh\SEMSTER 6\GIS\database\clipped_tract_bayou.gpkg"
+    print(f"Loading Census Tracts from {tracts_gpkg}...")
+    tracts = gpd.read_file(tracts_gpkg)
+    # Project tracts to match building inventory CRS dynamically
+    tracts_proj = tracts.to_crs(gdf.crs)[["GEOID", "NAMELSAD", "geometry"]]
+    
+    # Perform spatial join to assign GEOID and NAMELSAD to each structure
+    joined = gpd.sjoin(gdf, tracts_proj, how="left", predicate="within")
+    gdf["GEOID"] = joined["GEOID"]
+    gdf["NAMELSAD"] = joined["NAMELSAD"]
+
     # 3) Run local data health check (flags suspect records)
     gdf, flags_summary = health_check.run_health_check(gdf)
 
@@ -85,19 +98,32 @@ def main(hgac_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
     # 5) Compute damages using HGAC mapping rules and NACCS DDFs
     damaged = damage.compute_damage(gdf, depth_col="depth_raw", depth_units=depth_units)
 
+    # Calculate tract ranking stats
+    tract_stats = (damaged.groupby(["GEOID", "NAMELSAD"], dropna=False)
+                   .agg(n=("damage_usd", "size"),
+                        flooded=("inundation_ft", lambda s: int((s > 0).sum())),
+                        total_naccs=("damage_usd", "sum"),
+                        total_hazus=("damage_usd_hazus", "sum"))
+                   .reset_index()
+                   .sort_values("total_naccs", ascending=False)
+                   .reset_index(drop=True))
+    tract_stats["rank"] = tract_stats.index + 1
+
     # 6) Write output GPKG, flags CSV, and Markdown report
-    summary_md = report.build_summary(damaged, flags_summary)
+    summary_md = report.build_summary(damaged, flags_summary, tract_stats=tract_stats)
     report.write_outputs(
         damaged, summary_md,
         gpkg_path=PATHS.out_gpkg,
         summary_path=PATHS.out_summary,
         flags_gdf=damaged,
-        flags_csv=PATHS.out_flags
+        flags_csv=PATHS.out_flags,
+        tracts_gdf=tracts,
+        tract_stats=tract_stats
     )
 
     # 7) Compile premium multi-page PDF report with charts
     try:
-        report_pdf.create_pdf_report(damaged, flags_summary, PATHS.out_pdf)
+        report_pdf.create_pdf_report(damaged, flags_summary, PATHS.out_pdf, tract_stats=tract_stats)
     except PermissionError:
         print("[run_phase2] WARNING: Permission denied writing PDF. Please close phase2_summary_report.pdf if open.")
 

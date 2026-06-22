@@ -16,7 +16,8 @@ import pandas as pd
 from config import ANALYSIS_CRS
 
 def build_summary(damaged: gpd.GeoDataFrame,
-                  flags_summary: pd.DataFrame | None = None) -> str:
+                  flags_summary: pd.DataFrame | None = None,
+                  tract_stats: pd.DataFrame | None = None) -> str:
     """
     Assemble a Markdown summary of the damage results (NACCS vs. Hazus).
 
@@ -87,6 +88,20 @@ def build_summary(damaged: gpd.GeoDataFrame,
                      f"${r['damage_usd']:,.0f} | ${r['damage_usd_hazus']:,.0f} |")
     lines.append("")
 
+    # By Census Tract (top 10 ranking)
+    if tract_stats is not None:
+        lines.append("## Top 10 Census Tracts Ranked by Total NACCS Damage\n")
+        lines.append("| Rank | Tract Name | GEOID | structures | flooded | NACCS total $ | Hazus total $ | Diff $ | Diff % |")
+        lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|")
+        top_10 = tract_stats.head(10)
+        for _, r in top_10.iterrows():
+            d_usd = r['total_naccs'] - r['total_hazus']
+            p_diff = (d_usd / r['total_hazus'] * 100) if r['total_hazus'] else 0.0
+            lines.append(f"| {int(r['rank'])} | {r['NAMELSAD']} | {r['GEOID']} | {int(r['n']):,} | "
+                         f"{int(r['flooded']):,} | ${r['total_naccs']:,.0f} | "
+                         f"${r['total_hazus']:,.0f} | ${d_usd:,.0f} | {p_diff:+.1f}% |")
+        lines.append("")
+
     if flags_summary is not None:
         lines.append("## HGAC Inventory Data Health Check\n")
         lines.append("| check | flagged | % |")
@@ -104,22 +119,42 @@ def write_outputs(damaged: gpd.GeoDataFrame,
                   gpkg_path: str | Path,
                   summary_path: str | Path,
                   flags_gdf: gpd.GeoDataFrame | None = None,
-                  flags_csv: str | Path | None = None) -> None:
+                  flags_csv: str | Path | None = None,
+                  tracts_gdf: gpd.GeoDataFrame | None = None,
+                  tract_stats: pd.DataFrame | None = None) -> None:
     """
     Write the GeoPackage, the Markdown summary, and (optionally) flagged rows.
 
     The GeoPackage is reprojected to the analysis CRS (UTM 15N) so areas and
     distances are meaningful in downstream GIS work.
     """
-    out = damaged.to_crs(ANALYSIS_CRS)
+    out = damaged.copy()
+    # Cast categories to string for file writing compatibility
+    for col in out.columns:
+        if isinstance(out[col].dtype, pd.CategoricalDtype):
+            out[col] = out[col].astype(str)
+
+    out = out.to_crs(ANALYSIS_CRS)
     p = Path(gpkg_path)
     if p.exists():
         try:
             p.unlink()
         except OSError:
             pass
-    out.to_file(gpkg_path, layer="damage_per_structure", driver="GPKG")
+    out.to_file(gpkg_path, layer="damage_per_structure", driver="GPKG", engine="pyogrio")
     print(f"[report] wrote GeoPackage -> {gpkg_path}")
+
+    if tracts_gdf is not None and tract_stats is not None:
+        print(f"[report] writing tracts_ranked layer to GPKG...")
+        ranked_tracts = tracts_gdf.merge(tract_stats, on=["GEOID", "NAMELSAD"], how="left")
+        ranked_tracts["rank"] = ranked_tracts["rank"].fillna(-1).astype(int)
+        ranked_tracts["total_naccs"] = ranked_tracts["total_naccs"].fillna(0.0)
+        ranked_tracts["total_hazus"] = ranked_tracts["total_hazus"].fillna(0.0)
+        ranked_tracts["n"] = ranked_tracts["n"].fillna(0).astype(int)
+        ranked_tracts["flooded"] = ranked_tracts["flooded"].fillna(0).astype(int)
+        
+        ranked_tracts_proj = ranked_tracts.to_crs(ANALYSIS_CRS)
+        ranked_tracts_proj.to_file(gpkg_path, layer="tracts_ranked", driver="GPKG", mode="a", engine="pyogrio")
 
     Path(summary_path).write_text(summary_md, encoding="utf-8")
     print(f"[report] wrote summary    -> {summary_path}")

@@ -29,7 +29,9 @@ def assign_archetype(stories: pd.Series, foundation: pd.Series) -> pd.Series:
 
 def build_summary(ensemble_df: pd.DataFrame,
                   base_df: gpd.GeoDataFrame,
-                  health_summary: pd.DataFrame | None = None) -> str:
+                  health_summary: pd.DataFrame | None = None,
+                  tracts_gdf: gpd.GeoDataFrame | None = None,
+                  outputs_dir: Path | None = None) -> str:
     """
     Compile comparative summary of Expected Annual Loss (EAL) under uncertainty.
     """
@@ -146,6 +148,46 @@ def build_summary(ensemble_df: pd.DataFrame,
                      f"${r['structure_val']:,.0f} | ${r['naccs_eal']:,.0f} ({naccs_ratio:.3f}%) | "
                      f"${r['hazus_eal']:,.0f} ({hazus_ratio:.3f}%) | ${diff_val:+,.0f} |")
     lines.append("")
+
+    # By Census Tract (top 10 ranking by mean EAL sum)
+    tract_stats = None
+    if "GEOID" in merged.columns and "NAMELSAD" in merged.columns:
+        tract_stats = (merged.groupby(["GEOID", "NAMELSAD"], dropna=False)
+                       .agg(n=("naccs_eal", "size"),
+                            flooded=("naccs_eal", lambda s: int((s > 0).sum())),
+                            total_naccs=("naccs_eal", "sum"),
+                            total_hazus=("hazus_eal", "sum"))
+                       .reset_index()
+                       .sort_values("total_naccs", ascending=False)
+                       .reset_index(drop=True))
+        tract_stats["rank"] = tract_stats.index + 1
+
+    if tract_stats is not None:
+        lines.append("## Top 10 Census Tracts Ranked by Total Expected Annual Loss (EAL)\n")
+        lines.append("| Rank | Tract Name | GEOID | structures | flooded | NACCS Mean EAL ($) | Hazus Mean EAL ($) | Diff ($) | Diff % |")
+        lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|")
+        top_10 = tract_stats.head(10)
+        for _, r in top_10.iterrows():
+            d_usd = r['total_naccs'] - r['total_hazus']
+            p_diff = (d_usd / r['total_hazus'] * 100) if r['total_hazus'] else 0.0
+            lines.append(f"| {int(r['rank'])} | {r['NAMELSAD']} | {r['GEOID']} | {int(r['n']):,} | "
+                         f"{int(r['flooded']):,} | ${r['total_naccs']:,.0f} | "
+                         f"${r['total_hazus']:,.0f} | ${d_usd:+,.0f} | {p_diff:+.1f}% |")
+        lines.append("")
+
+    if tracts_gdf is not None and tract_stats is not None and outputs_dir is not None:
+        gpkg_path = outputs_dir / "phase3_tracts_ranked.gpkg"
+        print(f"[report] Saving ranked tracts layer to {gpkg_path}...")
+        ranked_tracts = tracts_gdf.merge(tract_stats, on=["GEOID", "NAMELSAD"], how="left")
+        ranked_tracts["rank"] = ranked_tracts["rank"].fillna(-1).astype(int)
+        ranked_tracts["total_naccs"] = ranked_tracts["total_naccs"].fillna(0.0)
+        ranked_tracts["total_hazus"] = ranked_tracts["total_hazus"].fillna(0.0)
+        ranked_tracts["n"] = ranked_tracts["n"].fillna(0).astype(int)
+        ranked_tracts["flooded"] = ranked_tracts["flooded"].fillna(0).astype(int)
+        
+        from config import ANALYSIS_CRS
+        ranked_tracts_proj = ranked_tracts.to_crs(ANALYSIS_CRS)
+        ranked_tracts_proj.to_file(gpkg_path, layer="tracts_ranked", driver="GPKG", engine="pyogrio")
 
     if health_summary is not None:
         lines.append("## HGAC Inventory Data Health Check Summary\n")

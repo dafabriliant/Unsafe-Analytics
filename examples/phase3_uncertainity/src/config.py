@@ -37,10 +37,24 @@ class Paths:
 
     def __post_init__(self):
         self.phase2_data_dir = self.root.parent / "phase2_local_deterministic" / "data"
-        self.depth_raster = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
         
+        bray_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/BRAY_BAYOU_DATA/hgac_harris_county.gpkg")
+        houston_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/houston_data/hgac_harris_county.gpkg")
+        
+        if bray_hgac.exists():
+            self.hgac_file = bray_hgac
+        elif houston_hgac.exists():
+            self.hgac_file = houston_hgac
+        else:
+            self.hgac_file = self.phase2_data_dir / "hgac_harris_county.gpkg"
+            
+        custom_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/Unsafe-Analytics/examples/phase1_deterministic/houston_grid_harris.gdb")
+        if custom_gdb.exists():
+            self.depth_raster = custom_gdb
+        else:
+            self.depth_raster = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
+            
         self.data_dir = self.root / "data"
-        self.hgac_file = self.phase2_data_dir / "hgac_harris_county.gpkg"
         self.vuln_dir_uz = self.phase2_data_dir
         self.vuln_dir_i = self.data_dir / "interim" / "vuln"
         self.results_dir = self.data_dir / "results"
@@ -80,7 +94,12 @@ FFE_DICT = CONFIG_DATA.get("ffe_dict", {
 })
 DDFS = CONFIG_DATA.get("ddfs", ["hazus", "naccs"])
 RPS = CONFIG_DATA.get("RPs", ["0_2", "01", "02", "10"])
-HAZ_FILENAME = CONFIG_DATA.get("haz_filename", "Depth_{rp}pct")
+
+custom_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/Unsafe-Analytics/examples/phase1_deterministic/houston_grid_harris.gdb")
+if custom_gdb.exists():
+    HAZ_FILENAME = "Depth_{rp}pct"
+else:
+    HAZ_FILENAME = CONFIG_DATA.get("haz_filename", "Depth_{rp}pct")
 
 MTR_TO_FT = 3.28084
 

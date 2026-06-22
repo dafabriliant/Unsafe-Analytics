@@ -148,7 +148,8 @@ def write_outputs(damaged: gpd.GeoDataFrame,
 def build_summary_combined(by_key: pd.DataFrame,
                            flags_summary: pd.DataFrame | None,
                            total_structures: int,
-                           total_flooded: int) -> str:
+                           total_flooded: int,
+                           tract_stats: pd.DataFrame | None = None) -> str:
     """Assemble a combined summary Markdown across all chunks."""
     n = total_structures
     n_wet = total_flooded
@@ -183,6 +184,20 @@ def build_summary_combined(by_key: pd.DataFrame,
                      f"{int(r['flooded']):,} | ${r['total_naccs']:,.0f} | "
                      f"${r['total_hazus']:,.0f} | ${d_usd:,.0f} | {p_diff:+.1f}% |")
     lines.append("")
+
+    # By Census Tract (top 10 ranking)
+    if tract_stats is not None:
+        lines.append("## Top 10 Census Tracts Ranked by Total NACCS Damage\n")
+        lines.append("| Rank | Tract Name | GEOID | structures | flooded | NACCS total $ | Hazus total $ | Diff $ | Diff % |")
+        lines.append("|---|---|---|---:|---:|---:|---:|---:|---:|")
+        top_10 = tract_stats.head(10)
+        for _, r in top_10.iterrows():
+            d_usd = r['total_naccs'] - r['total_hazus']
+            p_diff = (d_usd / r['total_hazus'] * 100) if r['total_hazus'] else 0.0
+            lines.append(f"| {int(r['rank'])} | {r['NAMELSAD']} | {r['GEOID']} | {int(r['n']):,} | "
+                         f"{int(r['flooded']):,} | ${r['total_naccs']:,.0f} | "
+                         f"${r['total_hazus']:,.0f} | ${d_usd:,.0f} | {p_diff:+.1f}% |")
+        lines.append("")
 
     if flags_summary is not None:
         lines.append("## Data health check\n")
@@ -219,7 +234,7 @@ def write_outputs_chunk(damaged: gpd.GeoDataFrame,
         except OSError:
             pass
             
-    out.to_file(gpkg_path, layer="damage_per_structure", driver="GPKG", mode=gpkg_mode)
+    out.to_file(gpkg_path, layer="damage_per_structure", driver="GPKG", mode=gpkg_mode, engine="pyogrio")
     
     if flags_csv is not None:
         flagged = out.loc[out["flag_any"].astype(bool)]

@@ -131,5 +131,5 @@ examples/phase2_local_deterministic/data/*
 !examples/phase2_local_deterministic/data/riverine_ids.csv
 
 # Phase 3 Uncertainty Propagation Example Data and Outputs
-examples/phas3_uncertainity/data/
-examples/phas3_uncertainity/outputs/
+examples/phase3_uncertainity/data/
+examples/phase3_uncertainity/outputs/

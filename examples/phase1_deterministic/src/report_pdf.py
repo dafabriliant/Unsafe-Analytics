@@ -257,7 +257,8 @@ def generate_charts(damaged: gpd.GeoDataFrame,
 def build_pdf_report(damaged: gpd.GeoDataFrame,
                       flags_summary: pd.DataFrame | None,
                       output_pdf_path: Path,
-                      chart_paths: dict[str, Path]) -> None:
+                      chart_paths: dict[str, Path],
+                      tract_stats: pd.DataFrame | None = None) -> None:
     """
     Compile report tables, text, and charts into a multi-page PDF using ReportLab.
     """
@@ -491,9 +492,48 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
     story.append(PageBreak())
 
     # ==========================================
+    # CENSUS TRACT RISK RANKING
+    # ==========================================
+    if tract_stats is not None and not tract_stats.empty:
+        story.append(Paragraph("5. Census Tract Flood Risk & Ranking Summary", h1_style))
+        tract_text = (
+            "Census tracts provide useful administrative boundaries for targeting flood mitigation resources. "
+            "The table below lists the top 10 census tracts in the study area, ranked by total NACCS flood damage. "
+            "Ranks, total building counts, flooded structures, and comparative Hazus estimates are aggregated from the underlying building points."
+        )
+        story.append(Paragraph(tract_text, body_style))
+        story.append(Spacer(1, 10))
+        
+        t_tract_data = [[Paragraph("Rank", table_header_style),
+                         Paragraph("Tract Name", table_header_style),
+                         Paragraph("GEOID", table_header_style),
+                         Paragraph("Structures", table_header_style),
+                         Paragraph("Flooded", table_header_style),
+                         Paragraph("NACCS Damage ($M)", table_header_style),
+                         Paragraph("Hazus Damage ($M)", table_header_style)]]
+        
+        top_10_tracts = tract_stats.head(10)
+        for _, r in top_10_tracts.iterrows():
+            t_tract_data.append([
+                Paragraph(str(int(r['rank'])), table_cell_style),
+                Paragraph(str(r['NAMELSAD']), table_cell_style),
+                Paragraph(str(r['GEOID']), table_cell_style),
+                Paragraph(f"{int(r['n']):,}", table_cell_right_style),
+                Paragraph(f"{int(r['flooded']):,}", table_cell_right_style),
+                Paragraph(f"${r['total_naccs']/1e6:.2f}", table_cell_right_style),
+                Paragraph(f"${r['total_hazus']/1e6:.2f}", table_cell_right_style)
+            ])
+        
+        table_tract = Table(t_tract_data, colWidths=[40, 110, 80, 70, 60, 90, 82])
+        table_tract.setStyle(table_style)
+        story.append(table_tract)
+        story.append(Spacer(1, 15))
+        story.append(PageBreak())
+
+    # ==========================================
     # PAGE 4: SPATIAL MAP OF AFFECTED AREAS
     # ==========================================
-    story.append(Paragraph("5. Spatial Analysis of Affected Areas", h1_style))
+    story.append(Paragraph("6. Spatial Analysis of Affected Areas", h1_style))
     map_text = (
         "Below is a spatial visualization mapping the locations of single-family residential structures "
         "across the study area. Structures that remained dry are shown in light gray, while flooded structures "
@@ -525,7 +565,8 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
 
 def create_pdf_report(damaged: gpd.GeoDataFrame,
                       flags_summary: pd.DataFrame | None,
-                      output_pdf_path: Path) -> None:
+                      output_pdf_path: Path,
+                      tract_stats: pd.DataFrame | None = None) -> None:
     """
     Main function called to generate charts, build the ReportLab PDF, and clean up temp files.
     """
@@ -543,7 +584,7 @@ def create_pdf_report(damaged: gpd.GeoDataFrame,
     counter = 1
     while True:
         try:
-            build_pdf_report(damaged, flags_summary, current_pdf_path, chart_paths)
+            build_pdf_report(damaged, flags_summary, current_pdf_path, chart_paths, tract_stats=tract_stats)
             print(f"[report_pdf] Successfully compiled PDF report -> {current_pdf_path}")
             break
         except PermissionError:

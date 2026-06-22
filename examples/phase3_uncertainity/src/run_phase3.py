@@ -123,6 +123,19 @@ def main():
     # Reproject to Harris County analysis CRS (UTM 15N) for resolved spatial metadata
     base_df = base_df.to_crs(ANALYSIS_CRS)
     
+    # Load Census Tracts for spatial ranking
+    import geopandas as gpd
+    tracts_gpkg = r"d:\Kuliahhh\SEMSTER 6\GIS\database\clipped_tract_bayou.gpkg"
+    print(f"  Loading Census Tracts from {tracts_gpkg}...")
+    tracts = gpd.read_file(tracts_gpkg)
+    # Project tracts to match building inventory CRS dynamically (ANALYSIS_CRS)
+    tracts_proj = tracts.to_crs(ANALYSIS_CRS)[["GEOID", "NAMELSAD", "geometry"]]
+    
+    # Perform spatial join to assign GEOID and NAMELSAD to each structure in base_df
+    joined = gpd.sjoin(base_df, tracts_proj, how="left", predicate="within")
+    base_df["GEOID"] = joined["GEOID"]
+    base_df["NAMELSAD"] = joined["NAMELSAD"]
+    
     # Save base_df.pqt
     base_df.to_parquet(PATHS.base_df_pqt)
     print(f"  Saved base_df -> {PATHS.base_df_pqt}")
@@ -133,15 +146,30 @@ def main():
 
     # 6. Generate comparative summary statistics
     print("\n[Step 6] Calculating comparative EAL summary statistics...")
-    summary_md = report.build_summary(ensemble_df, base_df, health_summary)
+    summary_md = report.build_summary(ensemble_df, base_df, health_summary, tracts_gdf=tracts, outputs_dir=PATHS.outputs_dir)
     PATHS.summary_report.write_text(summary_md, encoding="utf-8")
     print(f"Summary report written to -> {PATHS.summary_report}")
+
+    # Calculate tract stats for PDF report
+    mean_eal = ensemble_df.groupby("fd_id")[["hazus_eal", "naccs_eal"]].mean()
+    merged = base_df.join(mean_eal, how="left")
+    merged["naccs_eal"] = merged["naccs_eal"].fillna(0.0)
+    merged["hazus_eal"] = merged["hazus_eal"].fillna(0.0)
+    tract_stats = (merged.groupby(["GEOID", "NAMELSAD"], dropna=False)
+                   .agg(n=("naccs_eal", "size"),
+                        flooded=("naccs_eal", lambda s: int((s > 0).sum())),
+                        total_naccs=("naccs_eal", "sum"),
+                        total_hazus=("hazus_eal", "sum"))
+                   .reset_index()
+                   .sort_values("total_naccs", ascending=False)
+                   .reset_index(drop=True))
+    tract_stats["rank"] = tract_stats.index + 1
 
     # 7. Generate premium multi-page PDF report with charts
     print("\n[Step 7] Generating premium PDF report with data visualizations...")
     pdf_path = PATHS.outputs_dir / "phase3_summary_report.pdf"
     try:
-        report_pdf.create_pdf_report(ensemble_df, base_df, health_summary, pdf_path)
+        report_pdf.create_pdf_report(ensemble_df, base_df, health_summary, pdf_path, tract_stats=tract_stats)
     except Exception as e:
         print(f"[run_phase3] WARNING: Failed to generate PDF report: {e}")
 

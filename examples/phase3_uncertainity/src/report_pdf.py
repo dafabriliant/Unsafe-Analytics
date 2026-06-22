@@ -29,158 +29,241 @@ import report as report_mod
 def generate_charts(ensemble_df: pd.DataFrame,
                     base_df: gpd.GeoDataFrame,
                     flags_summary: pd.DataFrame | None,
-                    output_dir: Path) -> dict[str, Path]:
+                    output_dir: Path) -> dict[str, Path | None]:
     """
     Generate matplotlib visualization charts for Phase 3 EAL comparisons.
+    If chart generation fails (e.g. due to Matplotlib/Freetype library issues on Windows),
+    we handle the exception gracefully and return None for that chart.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
-    chart_paths = {}
+    chart_paths = {"chart1": None, "chart2": None, "chart3": None, "chart4": None}
 
-    sns.set_theme(style="whitegrid")
+    try:
+        sns.set_theme(style="whitegrid")
+    except Exception:
+        pass
 
     # 1. Expected Annual Loss by Archetype (grouped bar plot)
-    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=300)
-    
-    # Process structure level mean EAL
-    mean_eal = ensemble_df.groupby("fd_id")[["hazus_eal", "naccs_eal"]].mean()
-    base_df_copy = base_df.copy()
-    base_df_copy["ddf_key"] = report_mod.assign_archetype(base_df_copy["stories"], base_df_copy["foundation"])
-    merged = base_df_copy.join(mean_eal, how="left")
-    merged["naccs_eal"] = merged["naccs_eal"].fillna(0.0)
-    merged["hazus_eal"] = merged["hazus_eal"].fillna(0.0)
-    
-    by_key = (merged.groupby("ddf_key")
-              .agg(total_naccs=("naccs_eal", "sum"),
-                   total_hazus=("hazus_eal", "sum"))
-              .reset_index())
-    
-    by_key_melted = by_key.melt(id_vars="ddf_key", var_name="Model", value_name="EAL_USD")
-    by_key_melted["EAL_Millions"] = by_key_melted["EAL_USD"] / 1e6
-    by_key_melted["Model"] = by_key_melted["Model"].map({"total_naccs": "NACCS", "total_hazus": "Hazus"})
-    by_key_melted = by_key_melted.sort_values(["ddf_key", "Model"])
+    try:
+        print("[report_pdf] Generating Chart 1 (Archetype damages)...")
+        fig, ax = plt.subplots(figsize=(8, 4.5), dpi=150)
+        
+        # Process structure level mean EAL
+        mean_eal = ensemble_df.groupby("fd_id")[["hazus_eal", "naccs_eal"]].mean()
+        base_df_copy = base_df.copy()
+        base_df_copy["ddf_key"] = report_mod.assign_archetype(base_df_copy["stories"], base_df_copy["foundation"])
+        merged = base_df_copy.join(mean_eal, how="left")
+        merged["naccs_eal"] = merged["naccs_eal"].fillna(0.0)
+        merged["hazus_eal"] = merged["hazus_eal"].fillna(0.0)
+        
+        by_key = (merged.groupby("ddf_key")
+                  .agg(total_naccs=("naccs_eal", "sum"),
+                       total_hazus=("hazus_eal", "sum"))
+                  .reset_index())
+        
+        by_key_melted = by_key.melt(id_vars="ddf_key", var_name="Model", value_name="EAL_USD")
+        by_key_melted["EAL_Millions"] = by_key_melted["EAL_USD"] / 1e6
+        by_key_melted["Model"] = by_key_melted["Model"].map({"total_naccs": "NACCS", "total_hazus": "Hazus"})
+        by_key_melted = by_key_melted.sort_values(["ddf_key", "Model"])
 
-    sns.barplot(
-        data=by_key_melted, 
-        x="EAL_Millions", 
-        y="ddf_key", 
-        hue="Model", 
-        palette={"NACCS": "#2b6cb0", "Hazus": "#ed8936"}, 
-        ax=ax
-    )
-    ax.set_xlabel("Mean Expected Annual Loss ($ Millions)", fontsize=11, fontweight='bold')
-    ax.set_ylabel("Archetype (DDF Key)", fontsize=11, fontweight='bold')
-    ax.set_title("Total Mean EAL: NACCS vs. Hazus by Archetype", fontsize=13, fontweight='bold', pad=15)
-    ax.legend(title="Model")
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    plt.tight_layout()
-    chart1_path = output_dir / "temp_chart1.png"
-    plt.savefig(chart1_path, bbox_inches='tight', dpi=300)
-    plt.close(fig)
-    chart_paths["chart1"] = chart1_path
+        try:
+            sns.barplot(
+                data=by_key_melted, 
+                x="EAL_Millions", 
+                y="ddf_key", 
+                hue="Model", 
+                palette={"NACCS": "#2b6cb0", "Hazus": "#ed8936"}, 
+                ax=ax
+            )
+        except Exception:
+            # Fallback to pure matplotlib horizontal bar
+            keys = by_key["ddf_key"].astype(str).tolist()
+            y_pos = np.arange(len(keys))
+            width = 0.35
+            naccs_vals = (by_key["total_naccs"] / 1e6).tolist()
+            hazus_vals = (by_key["total_hazus"] / 1e6).tolist()
+            ax.barh(y_pos - width/2, naccs_vals, width, label='NACCS', color='#2b6cb0')
+            ax.barh(y_pos + width/2, hazus_vals, width, label='Hazus', color='#ed8936')
+            ax.set_yticks(y_pos)
+            ax.set_yticklabels(keys)
+            ax.legend(title="Model")
 
-    # 2. Total EAL Probability Density Distribution (KDE curves)
-    fig, ax = plt.subplots(figsize=(8.5, 4.5), dpi=300)
-    
-    sow_totals = ensemble_df.groupby("sow_ind")[["hazus_eal", "naccs_eal"]].sum() / 1e6
-    sow_totals.columns = ["Hazus EAL ($M)", "NACCS EAL ($M)"]
-    
-    sns.kdeplot(data=sow_totals["NACCS EAL ($M)"], fill=True, label="NACCS EAL", color="#2b6cb0", alpha=0.5, ax=ax)
-    sns.kdeplot(data=sow_totals["Hazus EAL ($M)"], fill=True, label="Hazus EAL", color="#ed8936", alpha=0.5, ax=ax)
-    
-    ax.set_xlabel("Harris County Total EAL Realization ($ Millions)", fontsize=11, fontweight='bold')
-    ax.set_ylabel("Probability Density", fontsize=11, fontweight='bold')
-    ax.set_title("Total EAL Probability Distribution under Uncertainty", fontsize=13, fontweight='bold', pad=15)
-    ax.legend(title="Model Ensemble")
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    plt.tight_layout()
-    chart2_path = output_dir / "temp_chart2.png"
-    plt.savefig(chart2_path, bbox_inches='tight', dpi=300)
-    plt.close(fig)
-    chart_paths["chart2"] = chart2_path
-
-    # 3. QA Flags summary chart
-    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=300)
-    if flags_summary is not None and not flags_summary.empty:
-        individual_flags = flags_summary[flags_summary["check"] != "ANY flag"].copy()
-        sns.barplot(data=individual_flags, x="n_flagged", y="check", hue="check", palette="magma", legend=False, ax=ax)
-        ax.set_xlabel("Number of Flagged Structures", fontsize=11, fontweight='bold')
-        ax.set_ylabel("QA Health Check", fontsize=11, fontweight='bold')
-        ax.set_title("NSI/HGAC Building QA Flags", fontsize=13, fontweight='bold', pad=15)
+        ax.set_xlabel("Mean Expected Annual Loss ($ Millions)", fontsize=11, fontweight='bold')
+        ax.set_ylabel("Archetype (DDF Key)", fontsize=11, fontweight='bold')
+        ax.set_title("Total Mean EAL: NACCS vs. Hazus by Archetype", fontsize=13, fontweight='bold', pad=15)
+        ax.legend(title="Model")
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
         plt.tight_layout()
-    else:
-        ax.text(0.5, 0.5, "No QA Flags Found", ha='center', va='center', fontsize=14)
-        ax.set_axis_off()
-    chart3_path = output_dir / "temp_chart3.png"
-    plt.savefig(chart3_path, bbox_inches='tight', dpi=300)
-    plt.close(fig)
-    chart_paths["chart3"] = chart3_path
+        chart1_path = output_dir / "temp_chart1.png"
+        plt.savefig(chart1_path, bbox_inches='tight', dpi=150)
+        plt.close(fig)
+        chart_paths["chart1"] = chart1_path
+    except Exception as e:
+        print(f"[report_pdf] Warning: Failed to generate Chart 1: {e}")
+
+    # 2. Total EAL Probability Density Distribution (KDE curves)
+    try:
+        print("[report_pdf] Generating Chart 2 (EAL KDE curves)...")
+        fig, ax = plt.subplots(figsize=(8.5, 4.5), dpi=150)
+        
+        sow_totals = ensemble_df.groupby("sow_ind")[["hazus_eal", "naccs_eal"]].sum() / 1e6
+        sow_totals.columns = ["Hazus EAL ($M)", "NACCS EAL ($M)"]
+        
+        sns.kdeplot(data=sow_totals["NACCS EAL ($M)"], fill=True, label="NACCS EAL", color="#2b6cb0", alpha=0.5, ax=ax)
+        sns.kdeplot(data=sow_totals["Hazus EAL ($M)"], fill=True, label="Hazus EAL", color="#ed8936", alpha=0.5, ax=ax)
+        
+        ax.set_xlabel("Total EAL Realization ($ Millions)", fontsize=11, fontweight='bold')
+        ax.set_ylabel("Probability Density", fontsize=11, fontweight='bold')
+        ax.set_title("Total EAL Probability Distribution under Uncertainty", fontsize=13, fontweight='bold', pad=15)
+        ax.legend(title="Model Ensemble")
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        plt.tight_layout()
+        chart2_path = output_dir / "temp_chart2.png"
+        plt.savefig(chart2_path, bbox_inches='tight', dpi=150)
+        plt.close(fig)
+        chart_paths["chart2"] = chart2_path
+    except Exception as e:
+        print(f"[report_pdf] Warning: Failed to generate Chart 2: {e}")
+
+    # 3. QA Flags summary chart
+    try:
+        print("[report_pdf] Generating Chart 3 (QA flags)...")
+        fig, ax = plt.subplots(figsize=(8, 4.5), dpi=150)
+        if flags_summary is not None and not flags_summary.empty:
+            individual_flags = flags_summary[flags_summary["check"] != "ANY flag"].copy()
+            try:
+                sns.barplot(data=individual_flags, x="n_flagged", y="check", hue="check", palette="magma", legend=False, ax=ax)
+            except Exception:
+                checks = individual_flags["check"].tolist()
+                counts = individual_flags["n_flagged"].tolist()
+                y_pos = np.arange(len(checks))
+                ax.barh(y_pos, counts, color='#805ad5')
+                ax.set_yticks(y_pos)
+                ax.set_yticklabels(checks)
+                
+            ax.set_xlabel("Number of Flagged Structures", fontsize=11, fontweight='bold')
+            ax.set_ylabel("QA Health Check", fontsize=11, fontweight='bold')
+            ax.set_title("NSI/HGAC Building QA Flags", fontsize=13, fontweight='bold', pad=15)
+            ax.spines['top'].set_visible(False)
+            ax.spines['right'].set_visible(False)
+            plt.tight_layout()
+        else:
+            ax.text(0.5, 0.5, "No QA Flags Found", ha='center', va='center', fontsize=14)
+            ax.set_axis_off()
+        chart3_path = output_dir / "temp_chart3.png"
+        plt.savefig(chart3_path, bbox_inches='tight', dpi=150)
+        plt.close(fig)
+        chart_paths["chart3"] = chart3_path
+    except Exception as e:
+        print(f"[report_pdf] Warning: Failed to generate Chart 3: {e}")
 
     # 4. Spatial Map of EAL Differences (NACCS - Hazus)
-    fig, ax = plt.subplots(figsize=(8, 6), dpi=300)
-    plot_crs = "EPSG:32615" # UTM 15N
-    
-    # Calculate Mean EAL difference per structure (in thousands of USD)
-    merged["eal_diff_k"] = (merged["naccs_eal"] - merged["hazus_eal"]) / 1_000.0
-    
-    flooded_proj = merged[merged["naccs_eal"] + merged["hazus_eal"] > 0].to_crs(plot_crs)
-    dry_proj = merged[merged["naccs_eal"] + merged["hazus_eal"] <= 0].to_crs(plot_crs)
-    
-    # Try to load local Harris County boundary
-    harris_boundary_path = Path(__file__).parents[2] / "phase1_deterministic" / "data" / "harris_boundary.geojson"
     try:
-        if harris_boundary_path.exists():
-            harris_boundary = gpd.read_file(harris_boundary_path).to_crs(plot_crs)
+        print("[report_pdf] Generating Chart 4 (Spatial Map)...")
+        fig, ax = plt.subplots(figsize=(8, 6), dpi=150)
+        plot_crs = "EPSG:32615" # UTM 15N
+        
+        # Calculate Mean EAL difference per structure (in thousands of USD)
+        mean_eal = ensemble_df.groupby("fd_id")[["hazus_eal", "naccs_eal"]].mean()
+        base_df_copy = base_df.copy()
+        base_df_copy["ddf_key"] = report_mod.assign_archetype(base_df_copy["stories"], base_df_copy["foundation"])
+        merged = base_df_copy.join(mean_eal, how="left")
+        merged["naccs_eal"] = merged["naccs_eal"].fillna(0.0)
+        merged["hazus_eal"] = merged["hazus_eal"].fillna(0.0)
+        merged["eal_diff_k"] = (merged["naccs_eal"] - merged["hazus_eal"]) / 1_000.0
+        
+        flooded_proj = merged[merged["naccs_eal"] + merged["hazus_eal"] > 0].to_crs(plot_crs) if not merged.empty else gpd.GeoDataFrame(crs=plot_crs)
+        dry_proj = merged[merged["naccs_eal"] + merged["hazus_eal"] <= 0].to_crs(plot_crs) if not merged.empty else gpd.GeoDataFrame(crs=plot_crs)
+        
+        # Downsample points to avoid memory allocation limit / Access Violation (0xC0000005) in Matplotlib
+        if not dry_proj.empty:
+            dry_sample_size = min(5000, len(dry_proj))
+            dry_proj_sampled = dry_proj.sample(n=dry_sample_size, random_state=42)
         else:
-            counties_df = gpd.read_file("https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_county_20m.zip")
-            harris_boundary = counties_df[counties_df["GEOID"] == "48201"].to_crs(plot_crs)
-    except Exception:
-        harris_boundary = None
+            dry_proj_sampled = dry_proj
+            
+        if not flooded_proj.empty:
+            flooded_sample_size = min(15000, len(flooded_proj))
+            flooded_proj_sampled = flooded_proj.sample(n=flooded_sample_size, random_state=42)
+        else:
+            flooded_proj_sampled = flooded_proj
         
-    if harris_boundary is not None and not harris_boundary.empty:
-        minx, miny, maxx, maxy = harris_boundary.total_bounds
-        dx, dy = (maxx - minx) * 0.15, (maxy - miny) * 0.15
-        ax.set_xlim(minx - dx, maxx + dx)
-        ax.set_ylim(miny - dy, maxy + dy)
-        harris_boundary.plot(ax=ax, facecolor="#edf2f7", edgecolor="black", linewidth=1.8, zorder=2, label="Harris County")
+        # Try to load Brays Bayou boundary first, then local Harris County boundary, then Houston Neighborhoods, then fallback to convex hull
+        brays_boundary_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\brays bayou new.gpkg")
+        harris_boundary_path = Path(__file__).parents[2] / "phase1_deterministic" / "data" / "harris_boundary.geojson"
+        houston_nb_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\kx-houston-texas-neighborhoods-SHP\houston-texas-neighborhoods.shp")
+        boundary = None
+        boundary_label = "Harris County"
         
-    # Plot dry structures
-    if not dry_proj.empty:
-        dry_proj.plot(ax=ax, color="#cbd5e0", markersize=0.2, alpha=0.3, zorder=3, label="Dry Structures", rasterized=True)
-        
-    # Plot spatial EAL difference
-    if not flooded_proj.empty:
-        from matplotlib.colors import CenteredNorm
-        abs_diff = flooded_proj["eal_diff_k"].abs()
-        max_diff = max(1.0, abs_diff.quantile(0.99))
-        
-        flooded_proj.plot(
-            ax=ax,
-            column="eal_diff_k",
-            cmap="RdBu_r", # Red = NACCS higher, Blue = Hazus higher
-            norm=CenteredNorm(vcenter=0.0, halfrange=max_diff),
-            markersize=1.5,
-            alpha=0.9,
-            zorder=4,
-            legend=True,
-            legend_kwds={
-                "label": "EAL Model Difference: NACCS - Hazus ($ Thousands / Year)", 
-                "orientation": "horizontal", 
-                "pad": 0.08
-            },
-            rasterized=True
-        )
+        try:
+            if brays_boundary_path.exists():
+                boundary = gpd.read_file(brays_boundary_path).to_crs(plot_crs)
+                boundary_label = "Brays Bayou Watershed"
+            elif harris_boundary_path.exists():
+                boundary = gpd.read_file(harris_boundary_path).to_crs(plot_crs)
+                boundary_label = "Harris County"
+            elif houston_nb_path.exists():
+                boundary = gpd.read_file(houston_nb_path).to_crs(plot_crs)
+                boundary_label = "Houston Neighborhoods"
+            else:
+                # Fallback: construct convex hull from the structures to define a background bounding box
+                all_pts = pd.concat([flooded_proj_sampled, dry_proj_sampled])
+                if not all_pts.empty:
+                    boundary = gpd.GeoDataFrame(geometry=[all_pts.unary_union.convex_hull], crs=plot_crs)
+                    boundary_label = "Study Area Boundary"
+        except Exception as e:
+            print(f"[report_pdf] Warning: failed to construct/load boundary context: {e}")
+            boundary = None
+            
+        # Plot background context
+        if boundary is not None and not boundary.empty:
+            # Crop the viewport to the extent of boundary plus a small buffer
+            minx, miny, maxx, maxy = boundary.total_bounds
+            dx, dy = (maxx - minx) * 0.15, (maxy - miny) * 0.15
+            ax.set_xlim(minx - dx, maxx + dx)
+            ax.set_ylim(miny - dy, maxy + dy)
+            
+            boundary.plot(ax=ax, facecolor="#edf2f7", edgecolor="black", linewidth=1.8, zorder=2, label=boundary_label)
+            
+        # Plot dry structures
+        if not dry_proj_sampled.empty:
+            dry_proj_sampled.plot(ax=ax, color="#cbd5e0", markersize=0.2, alpha=0.3, zorder=3, label="Dry Structures", rasterized=True)
+            
+        # Plot spatial EAL difference
+        if not flooded_proj_sampled.empty:
+            from matplotlib.colors import CenteredNorm
+            abs_diff = flooded_proj_sampled["eal_diff_k"].abs()
+            max_diff = max(1.0, abs_diff.quantile(0.99))
+            
+            flooded_proj_sampled.plot(
+                ax=ax,
+                column="eal_diff_k",
+                cmap="RdBu_r", # Red = NACCS higher, Blue = Hazus higher
+                norm=CenteredNorm(vcenter=0.0, halfrange=max_diff),
+                markersize=1.5,
+                alpha=0.9,
+                zorder=4,
+                legend=True,
+                legend_kwds={
+                    "label": "EAL Model Difference: NACCS - Hazus ($ Thousands / Year)", 
+                    "orientation": "horizontal", 
+                    "pad": 0.08
+                },
+                rasterized=True
+            )
 
-    ax.set_title("Spatial Distribution of EAL Discrepancies\n(NACCS Mean EAL - Hazus Mean EAL)", fontsize=13, fontweight='bold', pad=15)
-    ax.set_axis_off()
-    plt.tight_layout()
-    chart4_path = output_dir / "temp_chart4.png"
-    plt.savefig(chart4_path, bbox_inches='tight', dpi=300)
-    plt.close(fig)
-    chart_paths["chart4"] = chart4_path
+        title_suffix = "in Brays Bayou Watershed (Houston, TX)" if boundary_label == "Brays Bayou Watershed" else "in Harris County (Houston, TX)"
+        ax.set_title(f"Spatial Distribution of EAL Discrepancies\n(NACCS Mean EAL - Hazus Mean EAL) {title_suffix}", fontsize=13, fontweight='bold', pad=15)
+        ax.set_axis_off()
+        plt.tight_layout()
+        chart4_path = output_dir / "temp_chart4.png"
+        plt.savefig(chart4_path, bbox_inches='tight', dpi=150)
+        plt.close(fig)
+        chart_paths["chart4"] = chart4_path
+    except Exception as e:
+        print(f"[report_pdf] Warning: Failed to generate Chart 4: {e}")
 
     return chart_paths
 
@@ -188,7 +271,8 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
                       base_df: gpd.GeoDataFrame,
                       flags_summary: pd.DataFrame | None,
                       output_pdf_path: Path,
-                      chart_paths: dict[str, Path]) -> None:
+                      chart_paths: dict[str, Path],
+                      tract_stats: pd.DataFrame | None = None) -> None:
     """Compile PDF report elements into ReportLab template."""
     doc = SimpleDocTemplate(
         str(output_pdf_path),
@@ -293,8 +377,11 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
     story.append(Spacer(1, 10))
 
     # Add Chart 1
-    story.append(Image(str(chart_paths["chart1"]), width=450, height=253))
-    story.append(Paragraph("<b>Figure 1:</b> Distribution of Mean Expected Annual Loss (EAL) by archetype.", caption_style))
+    if chart_paths.get("chart1") and Path(chart_paths["chart1"]).exists():
+        story.append(Image(str(chart_paths["chart1"]), width=450, height=253))
+        story.append(Paragraph("<b>Figure 1:</b> Distribution of Mean Expected Annual Loss (EAL) by archetype.", caption_style))
+    else:
+        story.append(Paragraph("<b>[Chart 1: Generation Omitted / Failed]</b>", caption_style))
     story.append(Spacer(1, 8))
 
     # Add Table 1: Archetypes
@@ -367,8 +454,11 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
     story.append(Spacer(1, 10))
 
     # Add Chart 2
-    story.append(Image(str(chart_paths["chart2"]), width=450, height=238))
-    story.append(Paragraph("<b>Figure 2:</b> Cumulative probability distribution comparison of total Expected Annual Loss (EAL) realizations.", caption_style))
+    if chart_paths.get("chart2") and Path(chart_paths["chart2"]).exists():
+        story.append(Image(str(chart_paths["chart2"]), width=450, height=238))
+        story.append(Paragraph("<b>Figure 2:</b> Cumulative probability distribution comparison of total Expected Annual Loss (EAL) realizations.", caption_style))
+    else:
+        story.append(Paragraph("<b>[Chart 2: Generation Omitted / Failed]</b>", caption_style))
     story.append(Spacer(1, 12))
 
     story.append(Paragraph("3. Top 5 Most-Exposed Structures by Mean EAL", h1_style))
@@ -414,8 +504,11 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
     story.append(Spacer(1, 10))
 
     # Add Chart 3
-    story.append(Image(str(chart_paths["chart3"]), width=450, height=253))
-    story.append(Paragraph("<b>Figure 3:</b> Counts of structural anomalies flagged in the HGAC building inventory.", caption_style))
+    if chart_paths.get("chart3") and Path(chart_paths["chart3"]).exists():
+        story.append(Image(str(chart_paths["chart3"]), width=450, height=253))
+        story.append(Paragraph("<b>Figure 3:</b> Counts of structural anomalies flagged in the HGAC building inventory.", caption_style))
+    else:
+        story.append(Paragraph("<b>[Chart 3: Generation Omitted / Failed]</b>", caption_style))
     story.append(Spacer(1, 12))
 
     # Add Table 3: QA Summary
@@ -439,9 +532,48 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
     story.append(PageBreak())
 
     # ==========================================
+    # CENSUS TRACT RISK RANKING
+    # ==========================================
+    if tract_stats is not None and not tract_stats.empty:
+        story.append(Paragraph("5. Census Tract Expected Annual Loss (EAL) Ranking Summary", h1_style))
+        tract_text = (
+            "Census tracts provide useful administrative boundaries for targeting flood mitigation resources. "
+            "The table below lists the top 10 census tracts in the study area, ranked by total Expected Annual Loss (EAL). "
+            "Ranks, total building counts, flooded structures, and comparative Hazus estimates are aggregated from the underlying building points."
+        )
+        story.append(Paragraph(tract_text, body_style))
+        story.append(Spacer(1, 10))
+        
+        t_tract_data = [[Paragraph("Rank", table_header_style),
+                         Paragraph("Tract Name", table_header_style),
+                         Paragraph("GEOID", table_header_style),
+                         Paragraph("Structures", table_header_style),
+                         Paragraph("Flooded", table_header_style),
+                         Paragraph("NACCS Mean EAL ($M)", table_header_style),
+                         Paragraph("Hazus Mean EAL ($M)", table_header_style)]]
+        
+        top_10_tracts = tract_stats.head(10)
+        for _, r in top_10_tracts.iterrows():
+            t_tract_data.append([
+                Paragraph(str(int(r['rank'])), table_cell_style),
+                Paragraph(str(r['NAMELSAD']), table_cell_style),
+                Paragraph(str(r['GEOID']), table_cell_style),
+                Paragraph(f"{int(r['n']):,}", table_cell_right_style),
+                Paragraph(f"{int(r['flooded']):,}", table_cell_right_style),
+                Paragraph(f"${r['total_naccs']/1e6:.4f}", table_cell_right_style),
+                Paragraph(f"${r['total_hazus']/1e6:.4f}", table_cell_right_style)
+            ])
+        
+        table_tract = Table(t_tract_data, colWidths=[40, 110, 80, 70, 60, 90, 82])
+        table_tract.setStyle(table_style)
+        story.append(table_tract)
+        story.append(Spacer(1, 15))
+        story.append(PageBreak())
+
+    # ==========================================
     # PAGE 4: SPATIAL MAP OF EAL DIFFERENCES
     # ==========================================
-    story.append(Paragraph("5. Spatial Analysis of Expected Annual Loss Differences", h1_style))
+    story.append(Paragraph("6. Spatial Analysis of Expected Annual Loss Differences", h1_style))
     map_text = (
         "Below is a georeferenced spatial difference map displaying where the two models disagree. "
         "Structures are colored by the EAL Difference (NACCS Mean EAL - Hazus Mean EAL). "
@@ -452,8 +584,11 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
     story.append(Spacer(1, 10))
 
     # Add Chart 4 (Spatial Map)
-    story.append(Image(str(chart_paths["chart4"]), width=450, height=338))
-    story.append(Paragraph("<b>Figure 4:</b> Georeferenced map of structural EAL discrepancies between NACCS and Hazus.", caption_style))
+    if chart_paths.get("chart4") and Path(chart_paths["chart4"]).exists():
+        story.append(Image(str(chart_paths["chart4"]), width=450, height=338))
+        story.append(Paragraph("<b>Figure 4:</b> Georeferenced map of structural EAL discrepancies between NACCS and Hazus.", caption_style))
+    else:
+        story.append(Paragraph("<b>[Chart 4: Generation Omitted / Failed]</b>", caption_style))
     story.append(Spacer(1, 15))
 
     disclaimer_text = (
@@ -468,7 +603,8 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
 def create_pdf_report(ensemble_df: pd.DataFrame,
                       base_df: gpd.GeoDataFrame,
                       flags_summary: pd.DataFrame | None,
-                      output_pdf_path: Path) -> None:
+                      output_pdf_path: Path,
+                      tract_stats: pd.DataFrame | None = None) -> None:
     """Main function to generate plots and compile the Phase 3 PDF report."""
     output_dir = output_pdf_path.parent
     temp_dir = output_dir / "temp_charts"
@@ -484,7 +620,7 @@ def create_pdf_report(ensemble_df: pd.DataFrame,
     counter = 1
     while True:
         try:
-            build_pdf_report(ensemble_df, base_df, flags_summary, current_pdf_path, chart_paths)
+            build_pdf_report(ensemble_df, base_df, flags_summary, current_pdf_path, chart_paths, tract_stats=tract_stats)
             print(f"[report_pdf] Successfully compiled PDF report -> {current_pdf_path}")
             break
         except PermissionError:
@@ -498,8 +634,14 @@ def create_pdf_report(ensemble_df: pd.DataFrame,
     # 3. Clean up temp chart files
     print("[report_pdf] Cleaning up temporary chart image files...")
     for img_path in chart_paths.values():
-        if img_path.exists():
-            os.remove(img_path)
+        if img_path and Path(img_path).exists():
+            try:
+                os.remove(img_path)
+            except Exception as e:
+                print(f"[report_pdf] Warning: failed to delete temp file {img_path}: {e}")
     if temp_dir.exists():
-        os.rmdir(temp_dir)
+        try:
+            os.rmdir(temp_dir)
+        except Exception as e:
+            print(f"[report_pdf] Warning: failed to delete temp directory {temp_dir}: {e}")
     print("[report_pdf] PDF report generation completed successfully.")
