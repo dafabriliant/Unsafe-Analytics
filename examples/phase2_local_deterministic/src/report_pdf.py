@@ -24,168 +24,236 @@ import ddf as ddf_mod
 
 def generate_charts(damaged: gpd.GeoDataFrame,
                     flags_summary: pd.DataFrame | None,
-                    output_dir: Path) -> dict[str, Path]:
+                    output_dir: Path) -> dict[str, Path | None]:
     """
     Generate matplotlib charts and save them in the output directory.
+    If chart generation fails (e.g. due to Matplotlib/Freetype library issues on Windows),
+    we handle the exception gracefully and return None for that chart.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
-    chart_paths = {}
+    chart_paths = {"chart1": None, "chart2": None, "chart3": None, "chart4": None}
 
     # Set style for all charts
-    sns.set_theme(style="whitegrid")
+    try:
+        sns.set_theme(style="whitegrid")
+    except Exception:
+        pass
     
     # 1. Total Damage by Archetype (grouped bar plot: NACCS vs Hazus)
-    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=300)
-    by_key = damaged.groupby("ddf_key").agg(
-        NACCS=("damage_usd", "sum"),
-        Hazus=("damage_usd_hazus", "sum")
-    ).reset_index()
-    by_key_melted = by_key.melt(id_vars="ddf_key", var_name="Model", value_name="Damage_USD")
-    by_key_melted["Damage_Millions"] = by_key_melted["Damage_USD"] / 1e6
-    by_key_melted = by_key_melted.sort_values(["ddf_key", "Model"])
-    
-    sns.barplot(
-        data=by_key_melted, 
-        x="Damage_Millions", 
-        y="ddf_key", 
-        hue="Model", 
-        palette={"NACCS": "#2b6cb0", "Hazus": "#ed8936"}, 
-        ax=ax
-    )
-    ax.set_xlabel("Total Damage ($ Millions)", fontsize=11, fontweight='bold')
-    ax.set_ylabel("Archetype (DDF Key)", fontsize=11, fontweight='bold')
-    ax.set_title("Total Deterministic Damage: NACCS vs. Hazus", fontsize=13, fontweight='bold', pad=15)
-    ax.legend(title="Model")
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    plt.tight_layout()
-    chart1_path = output_dir / "temp_chart1.png"
-    plt.savefig(chart1_path, bbox_inches='tight', dpi=300)
-    plt.close(fig)
-    chart_paths["chart1"] = chart1_path
+    try:
+        print("[report_pdf] Generating Chart 1 (Archetype damages)...")
+        fig, ax = plt.subplots(figsize=(8, 4.5), dpi=150)
+        by_key = damaged.groupby("ddf_key").agg(
+            NACCS=("damage_usd", "sum"),
+            Hazus=("damage_usd_hazus", "sum")
+        ).reset_index()
+        by_key_melted = by_key.melt(id_vars="ddf_key", var_name="Model", value_name="Damage_USD")
+        by_key_melted["Damage_Millions"] = by_key_melted["Damage_USD"] / 1e6
+        by_key_melted = by_key_melted.sort_values(["ddf_key", "Model"])
+        
+        try:
+            sns.barplot(
+                data=by_key_melted, 
+                x="Damage_Millions", 
+                y="ddf_key", 
+                hue="Model", 
+                palette={"NACCS": "#2b6cb0", "Hazus": "#ed8936"}, 
+                ax=ax
+            )
+        except Exception:
+            # Fallback to pure matplotlib horizontal bar
+            keys = by_key["ddf_key"].astype(str).tolist()
+            y_pos = np.arange(len(keys))
+            width = 0.35
+            naccs_vals = (by_key["NACCS"] / 1e6).tolist()
+            hazus_vals = (by_key["Hazus"] / 1e6).tolist()
+            ax.barh(y_pos - width/2, naccs_vals, width, label='NACCS', color='#2b6cb0')
+            ax.barh(y_pos + width/2, hazus_vals, width, label='Hazus', color='#ed8936')
+            ax.set_yticks(y_pos)
+            ax.set_yticklabels(keys)
+            ax.legend(title="Model")
 
-    # 2. Damage Fraction vs Inundation Depth (theoretical comparison curves)
-    fig, ax = plt.subplots(figsize=(8.5, 4.5), dpi=300)
-    
-    # Plot theoretical DDF curves (NACCS solid, Hazus dashed)
-    x_plot = np.linspace(0, 15, 100)
-    colors_map = {"1SNB": "#2b6cb0", "1SWB": "#319795", "2SNB": "#38a169", "2SWB": "#e53e3e"}
-    
-    # Draw NACCS curves
-    naccs_curves = ddf_mod._get_curves()
-    for key, (depths, fracs) in naccs_curves.items():
-        if key in colors_map:
-            y_plot = np.interp(x_plot, depths, fracs)
-            ax.plot(x_plot, y_plot, label=f"{key} NACCS", color=colors_map[key], lw=2.0, linestyle="-")
-            
-    # Draw Hazus curves
-    hazus_curves = ddf_mod._get_hazus_curves()
-    for key, (depths, fracs) in hazus_curves.items():
-        if key in colors_map:
-            y_plot = np.interp(x_plot, depths, fracs)
-            ax.plot(x_plot, y_plot, label=f"{key} Hazus", color=colors_map[key], lw=2.0, linestyle="--")
-
-    ax.set_xlabel("Inundation Depth (Feet)", fontsize=11, fontweight='bold')
-    ax.set_ylabel("Damage Fraction (0.0 to 1.0)", fontsize=11, fontweight='bold')
-    ax.set_title("DDF Curve Comparison: NACCS (Solid) vs. Hazus (Dashed)", fontsize=13, fontweight='bold', pad=15)
-    ax.set_xlim(0, 15)
-    ax.set_ylim(0, 1.05)
-    ax.legend(title="Archetype & Curves", bbox_to_anchor=(1.02, 1), loc='upper left')
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    plt.tight_layout()
-    chart2_path = output_dir / "temp_chart2.png"
-    plt.savefig(chart2_path, bbox_inches='tight', dpi=300)
-    plt.close(fig)
-    chart_paths["chart2"] = chart2_path
-
-    # 3. Data Health Check Flags (horizontal bar plot)
-    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=300)
-    if flags_summary is not None and not flags_summary.empty:
-        # Filter out the ANY flag row for details
-        individual_flags = flags_summary[flags_summary["check"] != "ANY flag"].copy()
-        sns.barplot(data=individual_flags, x="n_flagged", y="check", hue="check", palette="magma", legend=False, ax=ax)
-        ax.set_xlabel("Number of Flagged Structures", fontsize=11, fontweight='bold')
-        ax.set_ylabel("QA Health Check", fontsize=11, fontweight='bold')
-        ax.set_title("HGAC Local Inventory QA Flags", fontsize=13, fontweight='bold', pad=15)
+        ax.set_xlabel("Total Damage ($ Millions)", fontsize=11, fontweight='bold')
+        ax.set_ylabel("Archetype (DDF Key)", fontsize=11, fontweight='bold')
+        ax.set_title("Total Deterministic Damage: NACCS vs. Hazus", fontsize=13, fontweight='bold', pad=15)
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
         plt.tight_layout()
-    else:
-        ax.text(0.5, 0.5, "No QA Flags Found", ha='center', va='center', fontsize=14)
-        ax.set_axis_off()
-    chart3_path = output_dir / "temp_chart3.png"
-    plt.savefig(chart3_path, bbox_inches='tight', dpi=300)
-    plt.close(fig)
-    chart_paths["chart3"] = chart3_path
+        chart1_path = output_dir / "temp_chart1.png"
+        plt.savefig(chart1_path, bbox_inches='tight', dpi=150)
+        plt.close(fig)
+        chart_paths["chart1"] = chart1_path
+    except Exception as e:
+        print(f"[report_pdf] Warning: Failed to generate Chart 1: {e}")
 
-    # 4. Spatial Map of Affected Areas (georeferenced plot with Harris County boundary)
-    fig, ax = plt.subplots(figsize=(8, 6), dpi=300)
-    
-    # Target CRS: Analysis UTM Zone 15N (EPSG:32615) for correct proportions
-    plot_crs = "EPSG:32615"
-    
-    # Filter to flooded structures (which is a small subset) and dry structures
-    flooded_raw = damaged[damaged["inundation_ft"] > 0]
-    dry_raw = damaged[damaged["inundation_ft"] <= 0]
-    
-    # Project ONLY the subset of structures we are plotting
-    flooded_proj = flooded_raw.to_crs(plot_crs)
-    dry_proj = dry_raw.to_crs(plot_crs)
-    
-    # Try to load local Harris County boundary to avoid heavy network requests & memory usage
-    harris_boundary_path = Path(__file__).parent.parent.parent / "phase1_deterministic" / "data" / "harris_boundary.geojson"
+    # 2. Damage Fraction vs Inundation Depth (theoretical comparison curves)
     try:
-        if harris_boundary_path.exists():
-            harris_boundary = gpd.read_file(harris_boundary_path).to_crs(plot_crs)
-            neighbors = None
+        print("[report_pdf] Generating Chart 2 (DDF curves)...")
+        fig, ax = plt.subplots(figsize=(8.5, 4.5), dpi=150)
+        
+        # Plot theoretical DDF curves (NACCS solid, Hazus dashed)
+        x_plot = np.linspace(0, 15, 100)
+        colors_map = {"1SNB": "#2b6cb0", "1SWB": "#319795", "2SNB": "#38a169", "2SWB": "#e53e3e"}
+        
+        # Draw NACCS curves
+        naccs_curves = ddf_mod._get_curves()
+        for key, (depths, fracs) in naccs_curves.items():
+            if key in colors_map:
+                y_plot = np.interp(x_plot, depths, fracs)
+                ax.plot(x_plot, y_plot, label=f"{key} NACCS", color=colors_map[key], lw=2.0, linestyle="-")
+                
+        # Draw Hazus curves
+        hazus_curves = ddf_mod._get_hazus_curves()
+        for key, (depths, fracs) in hazus_curves.items():
+            if key in colors_map:
+                y_plot = np.interp(x_plot, depths, fracs)
+                ax.plot(x_plot, y_plot, label=f"{key} Hazus", color=colors_map[key], lw=2.0, linestyle="--")
+
+        ax.set_xlabel("Inundation Depth (Feet)", fontsize=11, fontweight='bold')
+        ax.set_ylabel("Damage Fraction (0.0 to 1.0)", fontsize=11, fontweight='bold')
+        ax.set_title("DDF Curve Comparison: NACCS (Solid) vs. Hazus (Dashed)", fontsize=13, fontweight='bold', pad=15)
+        ax.set_xlim(0, 15)
+        ax.set_ylim(0, 1.05)
+        ax.legend(title="Archetype & Curves", bbox_to_anchor=(1.02, 1), loc='upper left')
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        plt.tight_layout()
+        chart2_path = output_dir / "temp_chart2.png"
+        plt.savefig(chart2_path, bbox_inches='tight', dpi=150)
+        plt.close(fig)
+        chart_paths["chart2"] = chart2_path
+    except Exception as e:
+        print(f"[report_pdf] Warning: Failed to generate Chart 2: {e}")
+
+    # 3. Data Health Check Flags (horizontal bar plot)
+    try:
+        print("[report_pdf] Generating Chart 3 (QA flags)...")
+        fig, ax = plt.subplots(figsize=(8, 4.5), dpi=150)
+        if flags_summary is not None and not flags_summary.empty:
+            # Filter out the ANY flag row for details
+            individual_flags = flags_summary[flags_summary["check"] != "ANY flag"].copy()
+            try:
+                sns.barplot(data=individual_flags, x="n_flagged", y="check", hue="check", palette="magma", legend=False, ax=ax)
+            except Exception:
+                checks = individual_flags["check"].tolist()
+                counts = individual_flags["n_flagged"].tolist()
+                y_pos = np.arange(len(checks))
+                ax.barh(y_pos, counts, color='#805ad5')
+                ax.set_yticks(y_pos)
+                ax.set_yticklabels(checks)
+                
+            ax.set_xlabel("Number of Flagged Structures", fontsize=11, fontweight='bold')
+            ax.set_ylabel("QA Health Check", fontsize=11, fontweight='bold')
+            ax.set_title("HGAC Local Inventory QA Flags", fontsize=13, fontweight='bold', pad=15)
+            ax.spines['top'].set_visible(False)
+            ax.spines['right'].set_visible(False)
+            plt.tight_layout()
         else:
-            # Fallback to downloading
-            counties_df = gpd.read_file("https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_county_20m.zip")
-            harris_boundary = counties_df[counties_df["GEOID"] == "48201"].to_crs(plot_crs)
-            neighbors = counties_df[counties_df["STATEFP"] == "48"].to_crs(plot_crs)
-    except Exception:
-        harris_boundary = None
-        neighbors = None
+            ax.text(0.5, 0.5, "No QA Flags Found", ha='center', va='center', fontsize=14)
+            ax.set_axis_off()
+        chart3_path = output_dir / "temp_chart3.png"
+        plt.savefig(chart3_path, bbox_inches='tight', dpi=150)
+        plt.close(fig)
+        chart_paths["chart3"] = chart3_path
+    except Exception as e:
+        print(f"[report_pdf] Warning: Failed to generate Chart 3: {e}")
+
+    # 4. Spatial Map of Affected Areas (georeferenced plot with Harris County / Brays Bayou boundary)
+    try:
+        print("[report_pdf] Generating Chart 4 (Spatial Map)...")
+        fig, ax = plt.subplots(figsize=(8, 6), dpi=150)
         
-    # Plot background context
-    if harris_boundary is not None and not harris_boundary.empty:
-        minx, miny, maxx, maxy = harris_boundary.total_bounds
-        dx, dy = (maxx - minx) * 0.15, (maxy - miny) * 0.15
-        ax.set_xlim(minx - dx, maxx + dx)
-        ax.set_ylim(miny - dy, maxy + dy)
+        # Target CRS: Analysis UTM Zone 15N (EPSG:32615) for correct proportions
+        plot_crs = "EPSG:32615"
         
-        if neighbors is not None and not neighbors.empty:
-            neighbors.plot(ax=ax, facecolor="#f7fafc", edgecolor="#cbd5e0", linewidth=0.8, zorder=1)
-        harris_boundary.plot(ax=ax, facecolor="#edf2f7", edgecolor="black", linewidth=1.8, zorder=2, label="Harris County")
-    
-    # Plot all dry structures as a light gray layer (rasterized to prevent memory crash)
-    if not dry_proj.empty:
-        dry_proj.plot(ax=ax, color="#a0aec0", markersize=0.2, alpha=0.4, zorder=3, label="Dry Structures", rasterized=True)
-    
-    # Plot flooded structures color-coded by depth (rasterized to prevent memory crash)
-    if not flooded_proj.empty:
-        flooded_proj.plot(
-            ax=ax,
-            column="inundation_ft",
-            cmap="RdYlBu_r",
-            vmin=0,
-            vmax=15,
-            markersize=1.2,
-            alpha=0.8,
-            zorder=4,
-            legend=True,
-            legend_kwds={"label": "Inundation Depth (Feet, scale capped at 15ft)", "orientation": "horizontal", "pad": 0.08},
-            rasterized=True
-        )
-    
-    ax.set_title("Spatial Distribution of Flooded Structures\nin Harris County (Houston, TX)", fontsize=13, fontweight='bold', pad=15)
-    ax.set_axis_off()
-    plt.tight_layout()
-    chart4_path = output_dir / "temp_chart4.png"
-    plt.savefig(chart4_path, bbox_inches='tight', dpi=300)
-    plt.close(fig)
-    chart_paths["chart4"] = chart4_path
+        # Filter to flooded structures (which is a small subset) and dry structures
+        flooded_raw = damaged[damaged["inundation_ft"] > 0]
+        dry_raw = damaged[damaged["inundation_ft"] <= 0]
+        
+        # Project ONLY the subset of structures we are plotting
+        flooded_proj = flooded_raw.to_crs(plot_crs) if not flooded_raw.empty else gpd.GeoDataFrame(crs=plot_crs)
+        dry_proj = dry_raw.to_crs(plot_crs) if not dry_raw.empty else gpd.GeoDataFrame(crs=plot_crs)
+        
+        # Downsample points to avoid memory allocation limit / Access Violation (0xC0000005) in Matplotlib
+        if not dry_proj.empty:
+            dry_sample_size = min(5000, len(dry_proj))
+            dry_proj_sampled = dry_proj.sample(n=dry_sample_size, random_state=42)
+        else:
+            dry_proj_sampled = dry_proj
+            
+        if not flooded_proj.empty:
+            flooded_sample_size = min(15000, len(flooded_proj))
+            flooded_proj_sampled = flooded_proj.sample(n=flooded_sample_size, random_state=42)
+        else:
+            flooded_proj_sampled = flooded_proj
+        
+        # Try to load Brays Bayou boundary first, then local Harris County boundary, then Houston Neighborhoods, then fallback to convex hull
+        brays_boundary_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\brays bayou new.gpkg")
+        harris_boundary_path = Path(__file__).parent.parent.parent / "phase1_deterministic" / "data" / "harris_boundary.geojson"
+        houston_nb_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\kx-houston-texas-neighborhoods-SHP\houston-texas-neighborhoods.shp")
+        boundary = None
+        boundary_label = "Harris County"
+        
+        try:
+            if brays_boundary_path.exists():
+                boundary = gpd.read_file(brays_boundary_path).to_crs(plot_crs)
+                boundary_label = "Brays Bayou Watershed"
+            elif harris_boundary_path.exists():
+                boundary = gpd.read_file(harris_boundary_path).to_crs(plot_crs)
+                boundary_label = "Harris County"
+            elif houston_nb_path.exists():
+                boundary = gpd.read_file(houston_nb_path).to_crs(plot_crs)
+                boundary_label = "Houston Neighborhoods"
+            else:
+                # Fallback: construct convex hull from the structures to define a background bounding box
+                all_pts = pd.concat([flooded_proj_sampled, dry_proj_sampled])
+                if not all_pts.empty:
+                    boundary = gpd.GeoDataFrame(geometry=[all_pts.unary_union.convex_hull], crs=plot_crs)
+                    boundary_label = "Study Area Boundary"
+        except Exception as e:
+            print(f"[report_pdf] Warning: failed to construct/load boundary context: {e}")
+            boundary = None
+            
+        # Plot background context
+        if boundary is not None and not boundary.empty:
+            # Crop the viewport to the extent of boundary plus a small buffer
+            minx, miny, maxx, maxy = boundary.total_bounds
+            dx, dy = (maxx - minx) * 0.15, (maxy - miny) * 0.15
+            ax.set_xlim(minx - dx, maxx + dx)
+            ax.set_ylim(miny - dy, maxy + dy)
+            
+            boundary.plot(ax=ax, facecolor="#edf2f7", edgecolor="black", linewidth=1.8, zorder=2, label=boundary_label)
+        
+        # Plot all dry structures as a light gray layer (rasterized to prevent memory crash)
+        if not dry_proj_sampled.empty:
+            dry_proj_sampled.plot(ax=ax, color="#a0aec0", markersize=0.2, alpha=0.4, zorder=3, label="Dry Structures", rasterized=True)
+        
+        # Plot flooded structures color-coded by depth (rasterized to prevent memory crash)
+        if not flooded_proj_sampled.empty:
+            flooded_proj_sampled.plot(
+                ax=ax,
+                column="inundation_ft",
+                cmap="RdYlBu_r",
+                vmin=0,
+                vmax=15,
+                markersize=1.2,
+                alpha=0.8,
+                zorder=4,
+                legend=True,
+                legend_kwds={"label": "Inundation Depth (Feet, scale capped at 15ft)", "orientation": "horizontal", "pad": 0.08},
+                rasterized=True
+            )
+        
+        title_suffix = "in Brays Bayou Watershed (Houston, TX)" if boundary_label == "Brays Bayou Watershed" else "in Harris County (Houston, TX)"
+        ax.set_title(f"Spatial Distribution of Flooded Structures\n{title_suffix}", fontsize=13, fontweight='bold', pad=15)
+        ax.set_axis_off()
+        plt.tight_layout()
+        chart4_path = output_dir / "temp_chart4.png"
+        plt.savefig(chart4_path, bbox_inches='tight', dpi=150)
+        plt.close(fig)
+        chart_paths["chart4"] = chart4_path
+    except Exception as e:
+        print(f"[report_pdf] Warning: Failed to generate Chart 4: {e}")
 
     return chart_paths
 
@@ -293,8 +361,12 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
     story.append(Spacer(1, 10))
 
     # Add Chart 1
-    story.append(Image(str(chart_paths["chart1"]), width=450, height=253))
-    story.append(Paragraph("<b>Figure 1:</b> Comparison of total deterministic damage by archetype (NACCS vs. Hazus).", caption_style))
+    if chart_paths.get("chart1") and Path(chart_paths["chart1"]).exists():
+        story.append(Image(str(chart_paths["chart1"]), width=450, height=253))
+        story.append(Paragraph("<b>Figure 1:</b> Comparison of total deterministic damage by archetype (NACCS vs. Hazus).", caption_style))
+    else:
+        story.append(Paragraph("<i>[Figure 1: Comparison of total deterministic damage by archetype not available on this system due to Matplotlib rendering limitations]</i>", caption_style))
+        story.append(Spacer(1, 10))
     story.append(Spacer(1, 8))
 
     # Add Table 1: Archetypes
@@ -344,8 +416,12 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
     story.append(Spacer(1, 10))
 
     # Add Chart 2
-    story.append(Image(str(chart_paths["chart2"]), width=450, height=238))
-    story.append(Paragraph("<b>Figure 2:</b> Comparison of NACCS (solid) vs. Hazus (dashed) depth-damage functions.", caption_style))
+    if chart_paths.get("chart2") and Path(chart_paths["chart2"]).exists():
+        story.append(Image(str(chart_paths["chart2"]), width=450, height=238))
+        story.append(Paragraph("<b>Figure 2:</b> Comparison of NACCS (solid) vs. Hazus (dashed) depth-damage functions.", caption_style))
+    else:
+        story.append(Paragraph("<i>[Figure 2: Comparison of NACCS (solid) vs. Hazus (dashed) depth-damage functions not available on this system due to Matplotlib rendering limitations]</i>", caption_style))
+        story.append(Spacer(1, 10))
     story.append(Spacer(1, 12))
 
     story.append(Paragraph("3. Top 5 Most-Damaged Structures (NACCS vs. Hazus)", h1_style))
@@ -389,8 +465,12 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
     story.append(Spacer(1, 10))
 
     # Add Chart 3
-    story.append(Image(str(chart_paths["chart3"]), width=450, height=253))
-    story.append(Paragraph("<b>Figure 3:</b> Count of data anomalies flagged in the HGAC building inventory.", caption_style))
+    if chart_paths.get("chart3") and Path(chart_paths["chart3"]).exists():
+        story.append(Image(str(chart_paths["chart3"]), width=450, height=253))
+        story.append(Paragraph("<b>Figure 3:</b> Count of data anomalies flagged in the HGAC building inventory.", caption_style))
+    else:
+        story.append(Paragraph("<i>[Figure 3: Count of data anomalies flagged in the HGAC building inventory not available on this system due to Matplotlib rendering limitations]</i>", caption_style))
+        story.append(Spacer(1, 10))
     story.append(Spacer(1, 12))
 
     # Add Table 3: QA Summary
@@ -427,8 +507,12 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
     story.append(Spacer(1, 10))
 
     # Add Chart 4 (Spatial Map)
-    story.append(Image(str(chart_paths["chart4"]), width=450, height=338))
-    story.append(Paragraph("<b>Figure 4:</b> Georeferenced map of HGAC building locations and flood inundation depths.", caption_style))
+    if chart_paths.get("chart4") and Path(chart_paths["chart4"]).exists():
+        story.append(Image(str(chart_paths["chart4"]), width=450, height=338))
+        story.append(Paragraph("<b>Figure 4:</b> Georeferenced map of HGAC building locations and flood inundation depths.", caption_style))
+    else:
+        story.append(Paragraph("<i>[Figure 4: Georeferenced map of HGAC building locations and flood inundation depths not available on this system due to Matplotlib rendering limitations]</i>", caption_style))
+        story.append(Spacer(1, 10))
     story.append(Spacer(1, 15))
 
     disclaimer_text = (
@@ -469,7 +553,7 @@ def create_pdf_report(damaged: gpd.GeoDataFrame,
     # 3. Clean up temp chart files
     print("[report_pdf] Cleaning up temporary chart image files...")
     for img_path in chart_paths.values():
-        if img_path.exists():
+        if img_path and img_path.exists():
             os.remove(img_path)
     if temp_dir.exists():
         os.rmdir(temp_dir)

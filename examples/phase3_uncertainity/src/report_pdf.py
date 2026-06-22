@@ -277,13 +277,16 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
     mean_diff = mean_naccs - mean_hazus
     pct_mean_diff = (mean_diff / mean_hazus * 100) if mean_hazus else 0.0
 
+    mean_naccs_per_struct = (sow_totals["naccs_eal"].mean() / n) if n else 0.0
+    mean_hazus_per_struct = (sow_totals["hazus_eal"].mean() / n) if n else 0.0
+
     exec_summary_text = (
         f"This report outlines Expected Annual Loss (EAL) comparisons under parametric uncertainty "
         f"for local building inventory structures in Harris County. Uncertainty is propagated across 1,000 SOW realizations "
         f"for First Floor Elevation (FFE) and structure replacement values.<br/><br/>"
         f"Evaluating <b>{n:,}</b> structures, the model ensembles reveal key statistical discrepancies:<br/>"
-        f"• <b>NACCS Total EAL:</b> Mean of <b>${mean_naccs:.2f}M</b> (Median: ${median_naccs:.2f}M, 90% CI: ${p5_naccs:.2f}M to ${p95_naccs:.2f}M)<br/>"
-        f"• <b>Hazus Total EAL:</b> Mean of <b>${mean_hazus:.2f}M</b> (Median: ${median_hazus:.2f}M, 90% CI: ${p5_hazus:.2f}M to ${p95_hazus:.2f}M)<br/>"
+        f"• <b>NACCS Total EAL:</b> Mean of <b>${mean_naccs:.2f}M</b> (Median: ${median_naccs:.2f}M, 90% CI: ${p5_naccs:.2f}M to ${p95_naccs:.2f}M), averaging <b>${mean_naccs_per_struct:,.2f}</b> per structure.<br/>"
+        f"• <b>Hazus Total EAL:</b> Mean of <b>${mean_hazus:.2f}M</b> (Median: ${median_hazus:.2f}M, 90% CI: ${p5_hazus:.2f}M to ${p95_hazus:.2f}M), averaging <b>${mean_hazus_per_struct:,.2f}</b> per structure.<br/>"
         f"• <b>Model Discrepancy:</b> NACCS EAL mean is <b>{mean_diff:+.2f} $M ({pct_mean_diff:+.1f}%)</b> relative to Hazus."
     )
     story.append(Paragraph(exec_summary_text, body_style))
@@ -308,7 +311,8 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
               .agg(n=("structure_val", "size"),
                    flooded=("naccs_eal", lambda s: int((s > 0).sum())),
                    total_naccs=("naccs_eal", "sum"),
-                   total_hazus=("hazus_eal", "sum"))
+                   total_hazus=("hazus_eal", "sum"),
+                   total_val=("structure_val", "sum"))
               .reset_index()
               .sort_values("total_naccs", ascending=False))
     
@@ -317,21 +321,34 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
                 Paragraph("Flooded", table_header_style), 
                 Paragraph("NACCS EAL ($M)", table_header_style),
                 Paragraph("Hazus EAL ($M)", table_header_style),
+                Paragraph("NACCS EAL/Struct", table_header_style),
+                Paragraph("Hazus EAL/Struct", table_header_style),
                 Paragraph("Difference ($M)", table_header_style)]]
     for _, r in by_key.iterrows():
         naccs_m = r['total_naccs'] / 1e6
         hazus_m = r['total_hazus'] / 1e6
         diff_m = naccs_m - hazus_m
+        
+        naccs_eal_per_bldg = r['total_naccs'] / r['n']
+        hazus_eal_per_bldg = r['total_hazus'] / r['n']
+        naccs_eadr = (r['total_naccs'] / r['total_val'] * 100) if r['total_val'] else 0.0
+        hazus_eadr = (r['total_hazus'] / r['total_val'] * 100) if r['total_val'] else 0.0
+        
+        naccs_display = f"${naccs_eal_per_bldg:,.0f} ({naccs_eadr:.3f}%)"
+        hazus_display = f"${hazus_eal_per_bldg:,.0f} ({hazus_eadr:.3f}%)"
+
         t1_data.append([
             Paragraph(r['ddf_key'], table_cell_style),
             Paragraph(f"{int(r['n']):,}", table_cell_right_style),
             Paragraph(f"{int(r['flooded']):,}", table_cell_right_style),
             Paragraph(f"${naccs_m:.4f}", table_cell_right_style),
             Paragraph(f"${hazus_m:.4f}", table_cell_right_style),
+            Paragraph(naccs_display, table_cell_right_style),
+            Paragraph(hazus_display, table_cell_right_style),
             Paragraph(f"${diff_m:+.4f}", table_cell_right_style)
         ])
     
-    table1 = Table(t1_data, colWidths=[100, 75, 75, 95, 95, 92])
+    table1 = Table(t1_data, colWidths=[55, 55, 50, 67, 67, 85, 85, 68])
     table1.setStyle(table_style)
     story.append(table1)
 
@@ -367,12 +384,14 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
                 Paragraph("EAL Difference ($/yr)", table_header_style)]]
     for _, r in top.iterrows():
         diff_val = r['naccs_eal'] - r['hazus_eal']
+        naccs_ratio = (r['naccs_eal'] / r['structure_val'] * 100) if r['structure_val'] else 0.0
+        hazus_ratio = (r['hazus_eal'] / r['structure_val'] * 100) if r['structure_val'] else 0.0
         t2_data.append([
             Paragraph(str(r['bldg_id']), table_cell_style),
             Paragraph(r['ddf_key'], table_cell_style),
             Paragraph(f"${r['structure_val']:,.0f}", table_cell_right_style),
-            Paragraph(f"${r['naccs_eal']:,.0f}", table_cell_right_style),
-            Paragraph(f"${r['hazus_eal']:,.0f}", table_cell_right_style),
+            Paragraph(f"${r['naccs_eal']:,.0f} ({naccs_ratio:.3f}%)", table_cell_right_style),
+            Paragraph(f"${r['hazus_eal']:,.0f} ({hazus_ratio:.3f}%)", table_cell_right_style),
             Paragraph(f"${diff_val:+,.0f}", table_cell_right_style)
         ])
     

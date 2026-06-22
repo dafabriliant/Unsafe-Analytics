@@ -3,6 +3,9 @@
 examples/philadelphia_frd/data/*
 examples/houston/data/*
 examples/Houston/data/*
+examples/phase1_deterministic/houston_grid_harris.gdb/
+examples/phase3_uncertainity/data/results/
+
 
 # But we will want data for a small reproducible test case
 # That entails the DDFs and the clipped depth grid
@@ -129,4 +132,4 @@ examples/phase2_local_deterministic/data/*
 
 # Phase 3 Uncertainty Propagation Example Data and Outputs
 examples/phas3_uncertainity/data/
-examples/phas3_uncertainity/outputs/
+examples/phas3_uncertainity/outputs/

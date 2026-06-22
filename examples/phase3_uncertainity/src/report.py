@@ -47,12 +47,14 @@ def build_summary(ensemble_df: pd.DataFrame,
         med = sow_totals_m[col].median()
         p5 = sow_totals_m[col].quantile(0.05)
         p95 = sow_totals_m[col].quantile(0.95)
+        mean_eal_per_struct = (sow_totals[col].mean() / n) if n else 0.0
         stats.append({
             "DDF Ensemble": ddf.upper(),
             "Mean EAL ($M)": m,
             "Median EAL ($M)": med,
             "5th Percentile ($M)": p5,
-            "95th Percentile ($M)": p95
+            "95th Percentile ($M)": p95,
+            "Mean EAL/Struct ($)": mean_eal_per_struct
         })
     stats_df = pd.DataFrame(stats)
     
@@ -75,7 +77,8 @@ def build_summary(ensemble_df: pd.DataFrame,
               .agg(n=("structure_val", "size"),
                    flooded=("naccs_eal", lambda s: int((s > 0).sum())),
                    total_naccs=("naccs_eal", "sum"),
-                   total_hazus=("hazus_eal", "sum"))
+                   total_hazus=("hazus_eal", "sum"),
+                   total_val=("structure_val", "sum"))
               .reset_index()
               .sort_values("total_naccs", ascending=False))
     
@@ -84,6 +87,12 @@ def build_summary(ensemble_df: pd.DataFrame,
     by_key["total_hazus_m"] = by_key["total_hazus"] / 1_000_000.0
     by_key["diff_m"] = by_key["total_naccs_m"] - by_key["total_hazus_m"]
     by_key["pct_diff"] = (by_key["diff_m"] / by_key["total_hazus_m"] * 100).fillna(0.0)
+    
+    # Calculate EAL per structure (in dollars) and Expected Annual Damage Ratio (EADR %)
+    by_key["naccs_eal_per_bldg"] = by_key["total_naccs"] / by_key["n"]
+    by_key["hazus_eal_per_bldg"] = by_key["total_hazus"] / by_key["n"]
+    by_key["naccs_eadr"] = np.where(by_key["total_val"] > 0, (by_key["total_naccs"] / by_key["total_val"]) * 100, 0.0)
+    by_key["hazus_eadr"] = np.where(by_key["total_val"] > 0, (by_key["total_hazus"] / by_key["total_val"]) * 100, 0.0)
 
     # 3. Top 5 structures by EAL
     top = merged.nlargest(5, "naccs_eal")[
@@ -99,12 +108,12 @@ def build_summary(ensemble_df: pd.DataFrame,
     lines.append("")
     
     lines.append("## Total Expected Annual Loss (EAL) Statistics ($ Millions)")
-    lines.append("| DDF Ensemble | Mean EAL ($M) | Median EAL ($M) | 5th Percentile ($M) | 95th Percentile ($M) |")
-    lines.append("|---|---:|---:|---:|---:|")
+    lines.append("| DDF Ensemble | Mean EAL ($M) | Median EAL ($M) | 5th Percentile ($M) | 95th Percentile ($M) | Mean EAL/Struct ($) |")
+    lines.append("|---|---:|---:|---:|---:|---:|")
     for _, r in stats_df.iterrows():
         lines.append(f"| {r['DDF Ensemble']} | {r['Mean EAL ($M)']:.4f} | "
                      f"{r['Median EAL ($M)']:.4f} | {r['5th Percentile ($M)']:.4f} | "
-                     f"{r['95th Percentile ($M)']:.4f} |")
+                     f"{r['95th Percentile ($M)']:.4f} | ${r['Mean EAL/Struct ($)']:,.2f} |")
     lines.append("")
     
     # Differences
@@ -114,12 +123,15 @@ def build_summary(ensemble_df: pd.DataFrame,
 
     # By archetype (DDF key)
     lines.append("## Expected Annual Loss (EAL) by Archetype\n")
-    lines.append("| DDF key | structures | flooded | NACCS Mean EAL ($M) | Hazus Mean EAL ($M) | Diff ($M) | Diff % |")
-    lines.append("|---|---:|---:|---:|---:|---:|---:|")
+    lines.append("| DDF key | structures | flooded | NACCS Mean EAL ($M) | Hazus Mean EAL ($M) | NACCS EAL/Struct | Hazus EAL/Struct | Diff ($M) | Diff % |")
+    lines.append("|---|---:|---:|---:|---:|---|---|---:|---:|")
     for _, r in by_key.iterrows():
+        naccs_display = f"${r['naccs_eal_per_bldg']:,.0f} ({r['naccs_eadr']:.3f}%)"
+        hazus_display = f"${r['hazus_eal_per_bldg']:,.0f} ({r['hazus_eadr']:.3f}%)"
         lines.append(f"| {r['ddf_key']} | {int(r['n']):,} | "
                      f"{int(r['flooded']):,} | {r['total_naccs_m']:.4f} | "
-                     f"{r['total_hazus_m']:.4f} | {r['diff_m']:+.4f} | {r['pct_diff']:+.1f}% |")
+                     f"{r['total_hazus_m']:.4f} | {naccs_display} | "
+                     f"{hazus_display} | {r['diff_m']:+.4f} | {r['pct_diff']:+.1f}% |")
     lines.append("")
 
     # Top 5 most-damaged structures
@@ -128,9 +140,11 @@ def build_summary(ensemble_df: pd.DataFrame,
     lines.append("|---|---|---:|---:|---:|---:|")
     for _, r in top.iterrows():
         diff_val = r['naccs_eal'] - r['hazus_eal']
+        naccs_ratio = (r['naccs_eal'] / r['structure_val'] * 100) if r['structure_val'] else 0.0
+        hazus_ratio = (r['hazus_eal'] / r['structure_val'] * 100) if r['structure_val'] else 0.0
         lines.append(f"| {r['bldg_id']} | {r['ddf_key']} | "
-                     f"${r['structure_val']:,.0f} | ${r['naccs_eal']:,.0f} | "
-                     f"${r['hazus_eal']:,.0f} | ${diff_val:+,.0f} |")
+                     f"${r['structure_val']:,.0f} | ${r['naccs_eal']:,.0f} ({naccs_ratio:.3f}%) | "
+                     f"${r['hazus_eal']:,.0f} ({hazus_ratio:.3f}%) | ${diff_val:+,.0f} |")
     lines.append("")
 
     if health_summary is not None:

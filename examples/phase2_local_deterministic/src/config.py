@@ -70,10 +70,23 @@ class Paths:
     out_flags: Path = field(init=False)        # flagged records from health check
 
     def __post_init__(self):
-        # Default points to our synthetic GPKG inside the data directory
-        self.hgac_file = self.root / "data" / "hgac_harris_county.gpkg"
-        phase1_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
-        self.depth_raster = "OpenFileGDB:" + str(phase1_gdb) + ":Harvey_Depths_3m_v3"
+        bray_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/BRAY_BAYOU_DATA/hgac_harris_county.gpkg")
+        houston_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/houston_data/hgac_harris_county.gpkg")
+        
+        if bray_hgac.exists():
+            self.hgac_file = bray_hgac
+        elif houston_hgac.exists():
+            self.hgac_file = houston_hgac
+        else:
+            self.hgac_file = self.root / "data" / "hgac_harris_county.gpkg"
+            
+        custom_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/Unsafe-Analytics/examples/phase1_deterministic/houston_grid_harris.gdb")
+        if custom_gdb.exists():
+            self.depth_raster = "OpenFileGDB:" + str(custom_gdb) + ":Depth_01pct"
+        else:
+            phase1_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
+            self.depth_raster = "OpenFileGDB:" + str(phase1_gdb) + ":Harvey_Depths_3m_v3"
+            
         self.out_dir = self.root / "outputs"
         self.out_gpkg = self.out_dir / "damage_per_structure_local.gpkg"
         self.out_summary = self.out_dir / "phase2_summary.md"
