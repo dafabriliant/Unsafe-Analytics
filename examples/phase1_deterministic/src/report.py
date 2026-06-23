@@ -79,14 +79,27 @@ def build_summary(damaged: gpd.GeoDataFrame,
                      f"${r['total_hazus']:,.0f} | ${d_usd:,.0f} | {p_diff:+.1f}% |")
     lines.append("")
 
-    # Top 5 most-damaged structures
-    lines.append("## Top 5 most-damaged structures (NACCS vs. Hazus)\n")
-    top = damaged.nlargest(5, "damage_usd")[
+    # Top 5 structures by inundation depth
+    lines.append("## Top 5 Most-Damaged Structures by Inundation Depth (NACCS vs. Hazus)\n")
+    top_inund = damaged.nlargest(5, "inundation_ft")[
         ["fd_id", "ddf_key", "inundation_ft", "val_struct", "damage_usd", "damage_usd_hazus"]
     ]
     lines.append("| fd_id | ddf | inund_ft | value $ | NACCS damage $ | Hazus damage $ |")
     lines.append("|---|---|---:|---:|---:|---:|")
-    for _, r in top.iterrows():
+    for _, r in top_inund.iterrows():
+        lines.append(f"| {r['fd_id']} | {r['ddf_key']} | "
+                     f"{r['inundation_ft']:.1f} | ${r['val_struct']:,.0f} | "
+                     f"${r['damage_usd']:,.0f} | ${r['damage_usd_hazus']:,.0f} |")
+    lines.append("")
+
+    # Top 5 structures by damage value
+    lines.append("## Top 5 Most-Damaged Structures by Damage Value (NACCS vs. Hazus)\n")
+    top_val = damaged.nlargest(5, "damage_usd")[
+        ["fd_id", "ddf_key", "inundation_ft", "val_struct", "damage_usd", "damage_usd_hazus"]
+    ]
+    lines.append("| fd_id | ddf | inund_ft | value $ | NACCS damage $ | Hazus damage $ |")
+    lines.append("|---|---|---:|---:|---:|---:|")
+    for _, r in top_val.iterrows():
         lines.append(f"| {r['fd_id']} | {r['ddf_key']} | "
                      f"{r['inundation_ft']:.1f} | ${r['val_struct']:,.0f} | "
                      f"${r['damage_usd']:,.0f} | ${r['damage_usd_hazus']:,.0f} |")
@@ -149,7 +162,9 @@ def build_summary_combined(by_key: pd.DataFrame,
                            flags_summary: pd.DataFrame | None,
                            total_structures: int,
                            total_flooded: int,
-                           tract_stats: pd.DataFrame | None = None) -> str:
+                           tract_stats: pd.DataFrame | None = None,
+                           top_by_inundation: pd.DataFrame | None = None,
+                           top_by_value: pd.DataFrame | None = None) -> str:
     """Assemble a combined summary Markdown across all chunks."""
     n = total_structures
     n_wet = total_flooded
@@ -183,7 +198,27 @@ def build_summary_combined(by_key: pd.DataFrame,
         lines.append(f"| {r['ddf_key']} | {int(r['n']):,} | "
                      f"{int(r['flooded']):,} | ${r['total_naccs']:,.0f} | "
                      f"${r['total_hazus']:,.0f} | ${d_usd:,.0f} | {p_diff:+.1f}% |")
-    lines.append("")
+    # Top 5 structures by inundation depth
+    if top_by_inundation is not None:
+        lines.append("## Top 5 Most-Damaged Structures by Inundation Depth (NACCS vs. Hazus)\n")
+        lines.append("| fd_id | ddf | inund_ft | value $ | NACCS damage $ | Hazus damage $ |")
+        lines.append("|---|---|---:|---:|---:|---:|")
+        for _, r in top_by_inundation.iterrows():
+            lines.append(f"| {r['fd_id']} | {r['ddf_key']} | "
+                         f"{r['inundation_ft']:.1f} | ${r['val_struct']:,.0f} | "
+                         f"${r['damage_usd']:,.0f} | ${r['damage_usd_hazus']:,.0f} |")
+        lines.append("")
+
+    # Top 5 structures by damage value
+    if top_by_value is not None:
+        lines.append("## Top 5 Most-Damaged Structures by Damage Value (NACCS vs. Hazus)\n")
+        lines.append("| fd_id | ddf | inund_ft | value $ | NACCS damage $ | Hazus damage $ |")
+        lines.append("|---|---|---:|---:|---:|---:|")
+        for _, r in top_by_value.iterrows():
+            lines.append(f"| {r['fd_id']} | {r['ddf_key']} | "
+                         f"{r['inundation_ft']:.1f} | ${r['val_struct']:,.0f} | "
+                         f"${r['damage_usd']:,.0f} | ${r['damage_usd_hazus']:,.0f} |")
+        lines.append("")
 
     # By Census Tract (top 10 ranking)
     if tract_stats is not None:

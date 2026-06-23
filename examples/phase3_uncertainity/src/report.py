@@ -96,9 +96,13 @@ def build_summary(ensemble_df: pd.DataFrame,
     by_key["naccs_eadr"] = np.where(by_key["total_val"] > 0, (by_key["total_naccs"] / by_key["total_val"]) * 100, 0.0)
     by_key["hazus_eadr"] = np.where(by_key["total_val"] > 0, (by_key["total_hazus"] / by_key["total_val"]) * 100, 0.0)
 
-    # 3. Top 5 structures by EAL
-    top = merged.nlargest(5, "naccs_eal")[
-        ["ddf_key", "structure_val", "naccs_eal", "hazus_eal"]
+    # 3. Top 5 structures by EAL and Inundation Depth
+    top_inund = merged.nlargest(5, "inundation_ft")[
+        ["ddf_key", "structure_val", "inundation_ft", "naccs_eal", "hazus_eal"]
+    ].reset_index()
+    
+    top_val = merged.nlargest(5, "naccs_eal")[
+        ["ddf_key", "structure_val", "inundation_ft", "naccs_eal", "hazus_eal"]
     ].reset_index()
     
     # Build Markdown lines
@@ -136,17 +140,26 @@ def build_summary(ensemble_df: pd.DataFrame,
                      f"{hazus_display} | {r['diff_m']:+.4f} | {r['pct_diff']:+.1f}% |")
     lines.append("")
 
-    # Top 5 most-damaged structures
-    lines.append("## Top 5 Most-Exposed Structures by EAL\n")
-    lines.append("| bldg_id | ddf | value $ | NACCS Mean EAL ($) | Hazus Mean EAL ($) | Diff ($) |")
-    lines.append("|---|---|---:|---:|---:|---:|")
-    for _, r in top.iterrows():
+    # Top 5 most-exposed structures by inundation depth
+    lines.append("## Top 5 Most-Exposed Structures by Inundation Depth\n")
+    lines.append("| bldg_id | ddf | 100-yr depth (ft) | value $ | NACCS Mean EAL ($) | Hazus Mean EAL ($) | Diff ($) |")
+    lines.append("|---|---|---:|---:|---:|---:|---:|")
+    for _, r in top_inund.iterrows():
         diff_val = r['naccs_eal'] - r['hazus_eal']
-        naccs_ratio = (r['naccs_eal'] / r['structure_val'] * 100) if r['structure_val'] else 0.0
-        hazus_ratio = (r['hazus_eal'] / r['structure_val'] * 100) if r['structure_val'] else 0.0
         lines.append(f"| {r['bldg_id']} | {r['ddf_key']} | "
-                     f"${r['structure_val']:,.0f} | ${r['naccs_eal']:,.0f} ({naccs_ratio:.3f}%) | "
-                     f"${r['hazus_eal']:,.0f} ({hazus_ratio:.3f}%) | ${diff_val:+,.0f} |")
+                     f"{r['inundation_ft']:.1f} | ${r['structure_val']:,.0f} | "
+                     f"${r['naccs_eal']:,.0f} | ${r['hazus_eal']:,.0f} | ${diff_val:+,.0f} |")
+    lines.append("")
+
+    # Top 5 most-exposed structures by expected annual loss (EAL)
+    lines.append("## Top 5 Most-Exposed Structures by Expected Annual Loss (EAL)\n")
+    lines.append("| bldg_id | ddf | 100-yr depth (ft) | value $ | NACCS Mean EAL ($) | Hazus Mean EAL ($) | Diff ($) |")
+    lines.append("|---|---|---:|---:|---:|---:|---:|")
+    for _, r in top_val.iterrows():
+        diff_val = r['naccs_eal'] - r['hazus_eal']
+        lines.append(f"| {r['bldg_id']} | {r['ddf_key']} | "
+                     f"{r['inundation_ft']:.1f} | ${r['structure_val']:,.0f} | "
+                     f"${r['naccs_eal']:,.0f} | ${r['hazus_eal']:,.0f} | ${diff_val:+,.0f} |")
     lines.append("")
 
     # By Census Tract (top 10 ranking by mean EAL sum)

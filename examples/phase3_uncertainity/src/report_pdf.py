@@ -190,10 +190,10 @@ def generate_charts(ensemble_df: pd.DataFrame,
         else:
             flooded_proj_sampled = flooded_proj
         
-        # Try to load Brays Bayou boundary first, then local Harris County boundary, then Houston Neighborhoods, then fallback to convex hull
-        brays_boundary_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\brays bayou new.gpkg")
-        harris_boundary_path = Path(__file__).parents[2] / "phase1_deterministic" / "data" / "harris_boundary.geojson"
-        houston_nb_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\kx-houston-texas-neighborhoods-SHP\houston-texas-neighborhoods.shp")
+        repo_root = Path(__file__).resolve().parents[4]
+        brays_boundary_path = repo_root / "database" / "brays bayou.gpkg"
+        harris_boundary_path = repo_root / "Unsafe-Analytics" / "examples" / "phase1_deterministic" / "data" / "harris_boundary.geojson"
+        houston_nb_path = repo_root / "database" / "kx-houston-texas-neighborhoods-SHP" / "houston-texas-neighborhoods.shp"
         boundary = None
         boundary_label = "Harris County"
         
@@ -461,33 +461,64 @@ def build_pdf_report(ensemble_df: pd.DataFrame,
         story.append(Paragraph("<b>[Chart 2: Generation Omitted / Failed]</b>", caption_style))
     story.append(Spacer(1, 12))
 
-    story.append(Paragraph("3. Top 5 Most-Exposed Structures by Mean EAL", h1_style))
-    top = merged.nlargest(5, "naccs_eal")[
-        ["ddf_key", "structure_val", "naccs_eal", "hazus_eal"]
+    story.append(PageBreak())
+
+    story.append(Paragraph("3. Top 5 Most-Exposed Structures", h1_style))
+    story.append(Paragraph("<b>Category A: Top Structures Sorted by Inundation Depth</b>", bold_body_style))
+    story.append(Spacer(1, 4))
+    
+    top_inund = merged.nlargest(5, "inundation_ft")[
+        ["ddf_key", "structure_val", "inundation_ft", "naccs_eal", "hazus_eal"]
     ].reset_index()
     
-    t2_data = [[Paragraph("Structure ID (bldg_id)", table_header_style), 
-                Paragraph("DDF Key", table_header_style), 
-                Paragraph("Replacement Value ($)", table_header_style), 
-                Paragraph("NACCS EAL ($/yr)", table_header_style),
-                Paragraph("Hazus EAL ($/yr)", table_header_style),
-                Paragraph("EAL Difference ($/yr)", table_header_style)]]
-    for _, r in top.iterrows():
-        diff_val = r['naccs_eal'] - r['hazus_eal']
-        naccs_ratio = (r['naccs_eal'] / r['structure_val'] * 100) if r['structure_val'] else 0.0
-        hazus_ratio = (r['hazus_eal'] / r['structure_val'] * 100) if r['structure_val'] else 0.0
-        t2_data.append([
+    t_inund_data = [[Paragraph("Structure ID (bldg_id)", table_header_style), 
+                     Paragraph("DDF Key", table_header_style), 
+                     Paragraph("100-yr Depth (ft)", table_header_style),
+                     Paragraph("Replacement Value ($)", table_header_style), 
+                     Paragraph("NACCS EAL ($/yr)", table_header_style),
+                     Paragraph("Hazus EAL ($/yr)", table_header_style)]]
+    for _, r in top_inund.iterrows():
+        t_inund_data.append([
             Paragraph(str(r['bldg_id']), table_cell_style),
             Paragraph(r['ddf_key'], table_cell_style),
+            Paragraph(f"{r['inundation_ft']:.1f}", table_cell_right_style),
             Paragraph(f"${r['structure_val']:,.0f}", table_cell_right_style),
-            Paragraph(f"${r['naccs_eal']:,.0f} ({naccs_ratio:.3f}%)", table_cell_right_style),
-            Paragraph(f"${r['hazus_eal']:,.0f} ({hazus_ratio:.3f}%)", table_cell_right_style),
-            Paragraph(f"${diff_val:+,.0f}", table_cell_right_style)
+            Paragraph(f"${r['naccs_eal']:,.0f}", table_cell_right_style),
+            Paragraph(f"${r['hazus_eal']:,.0f}", table_cell_right_style)
         ])
     
-    table2 = Table(t2_data, colWidths=[110, 60, 100, 90, 90, 82])
-    table2.setStyle(table_style)
-    story.append(table2)
+    table_inund = Table(t_inund_data, colWidths=[110, 60, 70, 100, 100, 100])
+    table_inund.setStyle(table_style)
+    story.append(table_inund)
+    
+    story.append(Spacer(1, 15))
+    
+    story.append(Paragraph("<b>Category B: Top Structures Sorted by Mean Expected Annual Loss (EAL)</b>", bold_body_style))
+    story.append(Spacer(1, 4))
+    
+    top_val = merged.nlargest(5, "naccs_eal")[
+        ["ddf_key", "structure_val", "inundation_ft", "naccs_eal", "hazus_eal"]
+    ].reset_index()
+    
+    t_val_data = [[Paragraph("Structure ID (bldg_id)", table_header_style), 
+                   Paragraph("DDF Key", table_header_style), 
+                   Paragraph("100-yr Depth (ft)", table_header_style),
+                   Paragraph("Replacement Value ($)", table_header_style), 
+                   Paragraph("NACCS EAL ($/yr)", table_header_style),
+                   Paragraph("Hazus EAL ($/yr)", table_header_style)]]
+    for _, r in top_val.iterrows():
+        t_val_data.append([
+            Paragraph(str(r['bldg_id']), table_cell_style),
+            Paragraph(r['ddf_key'], table_cell_style),
+            Paragraph(f"{r['inundation_ft']:.1f}", table_cell_right_style),
+            Paragraph(f"${r['structure_val']:,.0f}", table_cell_right_style),
+            Paragraph(f"${r['naccs_eal']:,.0f}", table_cell_right_style),
+            Paragraph(f"${r['hazus_eal']:,.0f}", table_cell_right_style)
+        ])
+    
+    table_val = Table(t_val_data, colWidths=[110, 60, 70, 100, 100, 100])
+    table_val.setStyle(table_style)
+    story.append(table_val)
 
     story.append(PageBreak())
 

@@ -77,9 +77,12 @@ def main(hgac_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
 
     # Load Census Tracts for spatial ranking
     import geopandas as gpd
-    tracts_gpkg = r"d:\Kuliahhh\SEMSTER 6\GIS\database\clipped_tract_bayou.gpkg"
+    repo_root = PATHS.root.parents[2]
+    tracts_gpkg = repo_root / "database" / "brays bayou.gpkg"
     print(f"Loading Census Tracts from {tracts_gpkg}...")
     tracts = gpd.read_file(tracts_gpkg)
+    if tracts.crs is None:
+        tracts.crs = "EPSG:4326"
     # Project tracts to match building inventory CRS dynamically
     tracts_proj = tracts.to_crs(gdf.crs)[["GEOID", "NAMELSAD", "geometry"]]
     

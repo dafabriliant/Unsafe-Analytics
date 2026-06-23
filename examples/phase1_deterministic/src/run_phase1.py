@@ -58,9 +58,12 @@ def main(nsi_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
     }
     
     # Load Census Tracts for spatial ranking
-    tracts_gpkg = r"d:\Kuliahhh\SEMSTER 6\GIS\database\clipped_tract_bayou.gpkg"
+    repo_root = PATHS.root.parents[2]
+    tracts_gpkg = repo_root / "database" / "brays bayou.gpkg"
     print(f"Loading Census Tracts from {tracts_gpkg}...")
     tracts = gpd.read_file(tracts_gpkg)
+    if tracts.crs is None:
+        tracts.crs = "EPSG:4326"
     # Project tracts to match NSI CRS (EPSG:4326)
     tracts_nsi = tracts.to_crs("EPSG:4326")[["GEOID", "NAMELSAD", "geometry"]]
     tract_stats_accum = []
@@ -204,12 +207,26 @@ def main(nsi_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
     
     # 5) Outputs: summary markdown report
     combined_by_archetype = pd.concat(by_archetype_accum).groupby("ddf_key").sum().reset_index()
+    
+    if not all_flooded.empty:
+        top_by_inundation = all_flooded.nlargest(5, "inundation_ft")[
+            ["fd_id", "ddf_key", "inundation_ft", "val_struct", "damage_usd", "damage_usd_hazus"]
+        ]
+        top_by_value = all_flooded.nlargest(5, "damage_usd")[
+            ["fd_id", "ddf_key", "inundation_ft", "val_struct", "damage_usd", "damage_usd_hazus"]
+        ]
+    else:
+        top_by_inundation = None
+        top_by_value = None
+
     summary_md = report.build_summary_combined(
         by_key=combined_by_archetype,
         flags_summary=flags_summary_df,
         total_structures=total_features,
         total_flooded=len(all_flooded),
-        tract_stats=combined_tract_stats
+        tract_stats=combined_tract_stats,
+        top_by_inundation=top_by_inundation,
+        top_by_value=top_by_value
     )
     with open(PATHS.out_summary, "w", encoding="utf-8") as f:
         f.write(summary_md)

@@ -190,9 +190,10 @@ def generate_charts(damaged: gpd.GeoDataFrame,
             flooded_proj_sampled = flooded_proj
         
         # Try to load Brays Bayou boundary first, then local Harris County boundary, then Houston Neighborhoods, then fallback to convex hull
-        brays_boundary_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\brays bayou new.gpkg")
-        harris_boundary_path = Path(__file__).parent.parent / "data" / "harris_boundary.geojson"
-        houston_nb_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\kx-houston-texas-neighborhoods-SHP\houston-texas-neighborhoods.shp")
+        repo_root = Path(__file__).resolve().parents[4]
+        brays_boundary_path = repo_root / "database" / "brays bayou.gpkg"
+        harris_boundary_path = repo_root / "Unsafe-Analytics" / "examples" / "phase1_deterministic" / "data" / "harris_boundary.geojson"
+        houston_nb_path = repo_root / "database" / "kx-houston-texas-neighborhoods-SHP" / "houston-texas-neighborhoods.shp"
         boundary = None
         
         try:
@@ -420,20 +421,23 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
     else:
         story.append(Paragraph("<i>[Figure 2: Comparison of NACCS (solid) vs. Hazus (dashed) depth-damage functions not available on this system due to Matplotlib rendering limitations]</i>", caption_style))
         story.append(Spacer(1, 10))
-    story.append(Spacer(1, 12))
+    story.append(PageBreak())
 
-    story.append(Paragraph("3. Top 5 Most-Damaged Structures (NACCS vs. Hazus)", h1_style))
-    top = damaged.nlargest(5, "damage_usd")[
+    story.append(Paragraph("3. Top 5 Most-Damaged Structures", h1_style))
+    story.append(Paragraph("<b>Category A: Top Structures Sorted by Inundation Depth</b>", bold_body_style))
+    story.append(Spacer(1, 4))
+    
+    top_inund = damaged.nlargest(5, "inundation_ft")[
         ["fd_id", "ddf_key", "inundation_ft", "val_struct", "damage_usd", "damage_usd_hazus"]
     ]
-    t2_data = [[Paragraph("Structure ID", table_header_style), 
-                Paragraph("DDF Key", table_header_style), 
-                Paragraph("Inundation (ft)", table_header_style), 
-                Paragraph("Value ($)", table_header_style), 
-                Paragraph("NACCS ($)", table_header_style),
-                Paragraph("Hazus ($)", table_header_style)]]
-    for _, r in top.iterrows():
-        t2_data.append([
+    t_inund_data = [[Paragraph("Structure ID", table_header_style), 
+                     Paragraph("DDF Key", table_header_style), 
+                     Paragraph("Inundation (ft)", table_header_style), 
+                     Paragraph("Value ($)", table_header_style), 
+                     Paragraph("NACCS ($)", table_header_style),
+                     Paragraph("Hazus ($)", table_header_style)]]
+    for _, r in top_inund.iterrows():
+        t_inund_data.append([
             Paragraph(str(r['fd_id']), table_cell_style),
             Paragraph(r['ddf_key'], table_cell_style),
             Paragraph(f"{r['inundation_ft']:.1f}", table_cell_right_style),
@@ -442,9 +446,37 @@ def build_pdf_report(damaged: gpd.GeoDataFrame,
             Paragraph(f"${r['damage_usd_hazus']:,.0f}", table_cell_right_style)
         ])
     
-    table2 = Table(t2_data, colWidths=[90, 70, 90, 90, 95, 95])
-    table2.setStyle(table_style)
-    story.append(table2)
+    table_inund = Table(t_inund_data, colWidths=[90, 70, 90, 90, 95, 95])
+    table_inund.setStyle(table_style)
+    story.append(table_inund)
+    
+    story.append(Spacer(1, 15))
+    
+    story.append(Paragraph("<b>Category B: Top Structures Sorted by Damage Value</b>", bold_body_style))
+    story.append(Spacer(1, 4))
+    
+    top_val = damaged.nlargest(5, "damage_usd")[
+        ["fd_id", "ddf_key", "inundation_ft", "val_struct", "damage_usd", "damage_usd_hazus"]
+    ]
+    t_val_data = [[Paragraph("Structure ID", table_header_style), 
+                   Paragraph("DDF Key", table_header_style), 
+                   Paragraph("Inundation (ft)", table_header_style), 
+                   Paragraph("Value ($)", table_header_style), 
+                   Paragraph("NACCS ($)", table_header_style),
+                   Paragraph("Hazus ($)", table_header_style)]]
+    for _, r in top_val.iterrows():
+        t_val_data.append([
+            Paragraph(str(r['fd_id']), table_cell_style),
+            Paragraph(r['ddf_key'], table_cell_style),
+            Paragraph(f"{r['inundation_ft']:.1f}", table_cell_right_style),
+            Paragraph(f"${r['val_struct']:,.0f}", table_cell_right_style),
+            Paragraph(f"${r['damage_usd']:,.0f}", table_cell_right_style),
+            Paragraph(f"${r['damage_usd_hazus']:,.0f}", table_cell_right_style)
+        ])
+    
+    table_val = Table(t_val_data, colWidths=[90, 70, 90, 90, 95, 95])
+    table_val.setStyle(table_style)
+    story.append(table_val)
 
     story.append(PageBreak())
 

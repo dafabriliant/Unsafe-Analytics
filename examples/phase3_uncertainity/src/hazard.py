@@ -42,9 +42,19 @@ def sample_all_depths(gdf: gpd.GeoDataFrame) -> pd.DataFrame:
     gdb_path = PATHS.depth_raster
     print(f"[hazard] sampling {len(g):,} points across {len(RPS)} return periods...")
 
+    def get_layer_conn(gdb_path, layer_name):
+        gdb_path_obj = Path(gdb_path)
+        if not gdb_path_obj.is_dir() and gdb_path_obj.suffix.lower() in ('.tif', '.tiff'):
+            return str(gdb_path_obj)
+        db_dir = gdb_path_obj.parent
+        clipped_tif = db_dir / "BRAY_BAYOU_DATA" / f"harvey_grid_harris_{layer_name}.tif"
+        if clipped_tif.exists():
+            return str(clipped_tif)
+        return f"OpenFileGDB:{gdb_path}:{layer_name}"
+
     # Dynamic CRS detection: open the first layer to inspect CRS
     first_layer_name = HAZ_FILENAME.format(rp=RPS[0])
-    first_conn = f"OpenFileGDB:{gdb_path}:{first_layer_name}"
+    first_conn = get_layer_conn(gdb_path, first_layer_name)
     try:
         with rasterio.open(first_conn) as src:
             raster_crs = src.crs
@@ -75,7 +85,7 @@ def sample_all_depths(gdf: gpd.GeoDataFrame) -> pd.DataFrame:
         # Construct the connection string for OpenFileGDB
         # e.g. OpenFileGDB:/path/to/harvey_grid_harris.tif:Depth_01pct
         layer_name = HAZ_FILENAME.format(rp=rp)
-        conn_str = f"OpenFileGDB:{gdb_path}:{layer_name}"
+        conn_str = get_layer_conn(gdb_path, layer_name)
         
         if conn_str in sampled_cache:
             print(f"  Reusing cached depths for return period {rp} ({layer_name})")

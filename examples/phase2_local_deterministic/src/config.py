@@ -70,8 +70,11 @@ class Paths:
     out_flags: Path = field(init=False)        # flagged records from health check
 
     def __post_init__(self):
-        bray_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/BRAY_BAYOU_DATA/hgac_harris_county.gpkg")
-        houston_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/houston_data/hgac_harris_county.gpkg")
+        repo_root = self.root.parents[2]
+        db_dir = repo_root / "database"
+        
+        bray_hgac = db_dir / "BRAY_BAYOU_DATA" / "hgac_harris_county.gpkg"
+        houston_hgac = db_dir / "houston_data" / "hgac_harris_county.gpkg"
         
         if bray_hgac.exists():
             self.hgac_file = bray_hgac
@@ -80,12 +83,7 @@ class Paths:
         else:
             self.hgac_file = self.root / "data" / "hgac_harris_county.gpkg"
             
-        custom_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/Unsafe-Analytics/examples/phase1_deterministic/houston_grid_harris.gdb")
-        if custom_gdb.exists():
-            self.depth_raster = "OpenFileGDB:" + str(custom_gdb) + ":Depth_01pct"
-        else:
-            phase1_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
-            self.depth_raster = "OpenFileGDB:" + str(phase1_gdb) + ":Harvey_Depths_3m_v3"
+        self.depth_raster = db_dir / "BRAY_BAYOU_DATA" / "harvey_grid_harris_converted.tif"
             
         self.out_dir = self.root / "outputs"
         self.out_gpkg = self.out_dir / "damage_per_structure_local.gpkg"

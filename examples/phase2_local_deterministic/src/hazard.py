@@ -48,7 +48,7 @@ def sample_depths(gdf: gpd.GeoDataFrame, raster_path: str | Path,
         Copy of ``gdf`` with ``out_col`` added. NoData and negatives -> 0.
     """
     g = gdf.copy()
-    gpkg_cache = Path("d:/Unsafe Project/unsafe-analytic/examples/phase2_local_deterministic/outputs/damage_per_structure_local.gpkg")
+    gpkg_cache = Path(__file__).resolve().parents[1] / "outputs" / "damage_per_structure_local.gpkg"
     cached_depths = None
     if gpkg_cache.exists():
         try:

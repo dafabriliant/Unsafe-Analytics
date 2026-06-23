@@ -38,8 +38,10 @@ class Paths:
     def __post_init__(self):
         self.phase2_data_dir = self.root.parent / "phase2_local_deterministic" / "data"
         
-        bray_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/BRAY_BAYOU_DATA/hgac_harris_county.gpkg")
-        houston_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/houston_data/hgac_harris_county.gpkg")
+        repo_root = self.root.parents[2]
+        db_dir = repo_root / "database"
+        bray_hgac = db_dir / "BRAY_BAYOU_DATA" / "hgac_harris_county.gpkg"
+        houston_hgac = db_dir / "houston_data" / "hgac_harris_county.gpkg"
         
         if bray_hgac.exists():
             self.hgac_file = bray_hgac
@@ -48,11 +50,7 @@ class Paths:
         else:
             self.hgac_file = self.phase2_data_dir / "hgac_harris_county.gpkg"
             
-        custom_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/Unsafe-Analytics/examples/phase1_deterministic/houston_grid_harris.gdb")
-        if custom_gdb.exists():
-            self.depth_raster = custom_gdb
-        else:
-            self.depth_raster = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
+        self.depth_raster = db_dir / "BRAY_BAYOU_DATA" / "harvey_grid_harris_converted.tif"
             
         self.data_dir = self.root / "data"
         self.vuln_dir_uz = self.phase2_data_dir
@@ -95,7 +93,9 @@ FFE_DICT = CONFIG_DATA.get("ffe_dict", {
 DDFS = CONFIG_DATA.get("ddfs", ["hazus", "naccs"])
 RPS = CONFIG_DATA.get("RPs", ["0_2", "01", "02", "10"])
 
-custom_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/Unsafe-Analytics/examples/phase1_deterministic/houston_grid_harris.gdb")
+repo_root = PATHS.root.parents[2]
+db_dir = repo_root / "database"
+custom_gdb = db_dir / "harvey_grid_harris.gdb.tif"
 if custom_gdb.exists():
     HAZ_FILENAME = "Depth_{rp}pct"
 else:

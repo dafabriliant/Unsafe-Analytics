@@ -75,14 +75,27 @@ def build_summary(damaged: gpd.GeoDataFrame,
                      f"${r['total_hazus']:,.0f} | ${d_usd:,.0f} | {p_diff:+.1f}% |")
     lines.append("")
 
-    # Top 5 most-damaged structures
-    lines.append("## Top 5 most-damaged structures (NACCS vs. Hazus)\n")
-    top = damaged.nlargest(5, "damage_usd")[
+    # Top 5 structures by inundation depth
+    lines.append("## Top 5 Most-Damaged Structures by Inundation Depth (NACCS vs. Hazus)\n")
+    top_inund = damaged.nlargest(5, "inundation_ft")[
         ["bldg_id", "ddf_key", "inundation_ft", "structure_val", "damage_usd", "damage_usd_hazus"]
     ]
     lines.append("| bldg_id | ddf | inund_ft | value $ | NACCS damage $ | Hazus damage $ |")
     lines.append("|---|---|---:|---:|---:|---:|")
-    for _, r in top.iterrows():
+    for _, r in top_inund.iterrows():
+        lines.append(f"| {r['bldg_id']} | {r['ddf_key']} | "
+                     f"{r['inundation_ft']:.1f} | ${r['structure_val']:,.0f} | "
+                     f"${r['damage_usd']:,.0f} | ${r['damage_usd_hazus']:,.0f} |")
+    lines.append("")
+
+    # Top 5 structures by damage value
+    lines.append("## Top 5 Most-Damaged Structures by Damage Value (NACCS vs. Hazus)\n")
+    top_val = damaged.nlargest(5, "damage_usd")[
+        ["bldg_id", "ddf_key", "inundation_ft", "structure_val", "damage_usd", "damage_usd_hazus"]
+    ]
+    lines.append("| bldg_id | ddf | inund_ft | value $ | NACCS damage $ | Hazus damage $ |")
+    lines.append("|---|---|---:|---:|---:|---:|")
+    for _, r in top_val.iterrows():
         lines.append(f"| {r['bldg_id']} | {r['ddf_key']} | "
                      f"{r['inundation_ft']:.1f} | ${r['structure_val']:,.0f} | "
                      f"${r['damage_usd']:,.0f} | ${r['damage_usd_hazus']:,.0f} |")

@@ -79,8 +79,11 @@ class Paths:
     out_flags: Path = field(init=False)        # flagged records from health check
 
     def __post_init__(self):
-        bray_nsi = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/BRAY_BAYOU_DATA/nsi_houston.geojson")
-        houston_nsi = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/houston_data/nsi_houston.geojson")
+        repo_root = self.root.parents[2]
+        db_dir = repo_root / "database"
+        
+        bray_nsi = db_dir / "BRAY_BAYOU_DATA" / "nsi_houston.geojson"
+        houston_nsi = db_dir / "houston_data" / "nsi_houston.geojson"
         
         if bray_nsi.exists():
             self.nsi_file = bray_nsi
@@ -89,13 +92,7 @@ class Paths:
         else:
             self.nsi_file = self.root / "data" / "nsi_houston.geojson"
             
-        # Default to the user's requested houston_grid_harris.gdb depth grid
-        custom_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/Unsafe-Analytics/examples/phase1_deterministic/houston_grid_harris.gdb")
-        if custom_gdb.exists():
-            self.depth_raster = "OpenFileGDB:" + str(custom_gdb) + ":Depth_01pct"
-        else:
-            new_gdb = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/Harvey_Depths_3m_Final.gdb")
-            self.depth_raster = "OpenFileGDB:" + str(new_gdb) + ":Harvey_Depths_3m_v3"
+        self.depth_raster = db_dir / "BRAY_BAYOU_DATA" / "harvey_grid_harris_converted.tif"
             
         self.out_dir = self.root / "outputs"
         self.out_gpkg = self.out_dir / "damage_per_structure.gpkg"

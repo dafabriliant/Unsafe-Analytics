@@ -120,14 +120,19 @@ def main():
     print("\n[Step 5] Writing output deliverables to results...")
     # Base structure data with resolved spatial coordinates
     base_df = gdf_checked.set_index("bldg_id")
+    # Store the 100-year depth (1% annual chance depth) as inundation_ft for reports
+    base_df["inundation_ft"] = sampled_depth_df["100"]
     # Reproject to Harris County analysis CRS (UTM 15N) for resolved spatial metadata
     base_df = base_df.to_crs(ANALYSIS_CRS)
     
     # Load Census Tracts for spatial ranking
     import geopandas as gpd
-    tracts_gpkg = r"d:\Kuliahhh\SEMSTER 6\GIS\database\clipped_tract_bayou.gpkg"
+    repo_root = PATHS.root.parents[2]
+    tracts_gpkg = repo_root / "database" / "brays bayou.gpkg"
     print(f"  Loading Census Tracts from {tracts_gpkg}...")
     tracts = gpd.read_file(tracts_gpkg)
+    if tracts.crs is None:
+        tracts.crs = "EPSG:4326"
     # Project tracts to match building inventory CRS dynamically (ANALYSIS_CRS)
     tracts_proj = tracts.to_crs(ANALYSIS_CRS)[["GEOID", "NAMELSAD", "geometry"]]
     
