@@ -27,12 +27,12 @@ FLAG_COLS = [
 def run_health_check(gdf: gpd.GeoDataFrame,
                       thresholds=THRESHOLDS) -> tuple[gpd.GeoDataFrame, pd.DataFrame]:
     """
-    Flag suspect HGAC building records and return (annotated_gdf, summary_table).
+    Flag suspect HCAD building records and return (annotated_gdf, summary_table).
 
     Parameters
     ----------
     gdf : GeoDataFrame
-        Standardised HGAC inventory (see ingest.CORE_COLS).
+        Standardised HCAD inventory (see ingest.CORE_COLS).
     thresholds : HealthThresholds
         Numeric cut-offs (see config.py).
 
@@ -94,7 +94,7 @@ def _summarise(g: gpd.GeoDataFrame, n: int) -> pd.DataFrame:
 
 def _print_summary(summary: pd.DataFrame, n: int) -> None:
     print("\n" + "=" * 56)
-    print(f" HGAC DATA HEALTH CHECK  ({n:,} structures)")
+    print(f" HCAD DATA HEALTH CHECK  ({n:,} structures)")
     print("=" * 56)
     for _, r in summary.iterrows():
         print(f"  {r['check']:<38} {r['n_flagged']:>7,}  ({r['pct']:>4}%)")

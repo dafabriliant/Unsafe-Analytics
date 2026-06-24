@@ -2,11 +2,11 @@
 config.py
 =========
 Central configuration for the Phase 2 deterministic flood-damage pipeline
-using the HGAC local building inventory (Harris County / Houston, TX).
+using the HCAD local building inventory (Harris County / Houston, TX).
 
 References
 ----------
-- HGAC inventory layout: Houston-Galveston Area Council GIS databases
+- HCAD inventory layout: Harris County Appraisal District databases
 - Projection: analysis in UTM Zone 15N (EPSG:32615), native data in WGS84 (EPSG:4326)
 """
 
@@ -16,9 +16,9 @@ from pathlib import Path
 # --------------------------------------------------------------------------
 # Coordinate reference systems
 # --------------------------------------------------------------------------
-# HGAC input CRS. Our synthetic is EPSG:4326, but the actual file could be different.
+# HCAD input CRS. Our synthetic is EPSG:4326, but the actual file could be different.
 # If your shapefile is projected in state plane, edit this to match.
-HGAC_CRS = "EPSG:4326"
+HCAD_CRS = "EPSG:4326"
 # Analysis / output CRS for Harris County: UTM Zone 15N (metres).
 ANALYSIS_CRS = "EPSG:32615"
 
@@ -31,7 +31,7 @@ MTR_TO_FT = 3.28084
 DEPTH_RASTER_UNITS = "ft"          # "m" or "ft"
 
 # --------------------------------------------------------------------------
-# HGAC Category Mappings & Mapped Curves
+# HCAD Category Mappings & Mapped Curves
 # --------------------------------------------------------------------------
 # List of valid land use categories we map:
 # SFR: Single Family Residential
@@ -61,7 +61,7 @@ class HealthThresholds:
 class Paths:
     """Resolve all input/output paths relative to a project root."""
     root: Path = Path(__file__).resolve().parents[1]
-    hgac_file: Path = field(init=False)        # input HGAC gpkg
+    hcad_file: Path = field(init=False)        # input HCAD gpkg
     depth_raster: Path = field(init=False)     # input Harvey depth grid (.tif)
     out_dir: Path = field(init=False)
     out_gpkg: Path = field(init=False)         # per-structure damage (spatial)
@@ -71,7 +71,7 @@ class Paths:
 
     def __post_init__(self):
         # Default points to our synthetic GPKG inside the data directory
-        self.hgac_file = self.root / "data" / "hgac_harris_county.gpkg"
+        self.hcad_file = self.root / "data" / "hcad_harris_county.gpkg"
         # Reuses the same depth raster grid from Phase 1 via GDAL OpenFileGDB connection string
         converted_tif = self.root / "data" / "harvey_grid_harris_converted.tif"
         if converted_tif.exists():
@@ -82,7 +82,7 @@ class Paths:
         self.out_gpkg = self.out_dir / "damage_per_structure_local.gpkg"
         self.out_summary = self.out_dir / "phase2_summary.md"
         self.out_pdf = self.out_dir / "phase2_summary_report.pdf"
-        self.out_flags = self.out_dir / "hgac_health_check_flags.csv"
+        self.out_flags = self.out_dir / "hcad_health_check_flags.csv"
         self.out_dir.mkdir(parents=True, exist_ok=True)
 
 # Singletons other modules import

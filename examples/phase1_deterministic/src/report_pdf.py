@@ -158,18 +158,20 @@ def generate_charts(damaged: gpd.GeoDataFrame,
         ax.set_xlim(minx - dx, maxx + dx)
         ax.set_ylim(miny - dy, maxy + dy)
         
-        harris_boundary.plot(ax=ax, facecolor="#edf2f7", edgecolor="black", linewidth=1.8, zorder=2, label="Harris County")
+        harris_boundary.plot(ax=ax, facecolor="#f1f5f9", edgecolor="#475569", linewidth=1.0, zorder=2, label="Harris County")
     
     # Plot all dry structures as a light gray layer
     if not dry_proj.empty:
-        dry_proj.plot(ax=ax, color="#a0aec0", markersize=0.2, alpha=0.4, zorder=3, label="Dry Structures")
+        dry_proj.plot(ax=ax, color="#cbd5e1", markersize=0.15, alpha=0.35, zorder=3, label="Dry Structures")
     
     # Plot flooded structures color-coded by depth
     if not flooded_proj.empty:
+        from matplotlib.colors import LinearSegmentedColormap
+        blues_cmap = LinearSegmentedColormap.from_list("VibrantBlues", ["#539ed6", "#2b6cb0", "#0f2c59"])
         flooded_proj.plot(
             ax=ax,
             column="inundation_ft",
-            cmap="Blues",
+            cmap=blues_cmap,
             markersize=1.2,
             alpha=0.8,
             zorder=4,
