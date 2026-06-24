@@ -34,20 +34,14 @@ def main(hgac_path=None, depth_path=None, depth_units=DEPTH_RASTER_UNITS):
 
     # Paths to the real HCAD files in the data folder
     data_dir = PATHS.root / "data"
-    real_parcel = data_dir / "Parcels_2025_Oct" / "Parcels_2025_Oct" / "Parcels.shp"
+    real_parcel = PATHS.hgac_file
     real_bldg = data_dir / "Real_building_land" / "building_res.txt"
     real_fixtures = data_dir / "Real_building_land" / "fixtures.txt"
     real_structural = data_dir / "Real_building_land" / "structural_elem1.txt"
     real_vrt = data_dir / "houston_dem.vrt"
 
-    # Check if all real files exist
-    has_real_files = (
-        real_parcel.exists() and 
-        real_bldg.exists() and 
-        real_fixtures.exists() and 
-        real_structural.exists() and 
-        real_vrt.exists()
-    )
+    # Force fallback mode to load the pre-compiled GPKG without needing raw files or VRT
+    has_real_files = False
 
     print(f"[run_phase2] Starting Phase 2 deterministic pipeline.")
     

@@ -63,7 +63,20 @@ def main():
         default=1000, 
         help="Limit the number of structures loaded (default: 1000). Set to 0 to run for all structures."
     )
+    parser.add_argument(
+        "--inventory",
+        default=None,
+        help="Path to input building inventory file (.gpkg or .geojson)"
+    )
+    parser.add_argument(
+        "--suffix",
+        default=None,
+        help="Output suffix to distinguish reports and parquet files"
+    )
     args = parser.parse_args()
+
+    if args.suffix:
+        PATHS.set_suffix(args.suffix)
 
     print("=" * 65)
     print(" STARTING PHASE 3: UNSAFE WITH UNCERTAINTY PROPAGATION")
@@ -80,9 +93,10 @@ def main():
         print(f"  [Error] Failed to process vulnerability curves: {e}")
         sys.exit(1)
 
-    # 2. Ingest local HGAC building dataset
-    print(f"\n[Step 2] Loading local HGAC dataset from: {PATHS.hgac_file}")
-    gdf = ingest.load_hgac(PATHS.hgac_file, limit=args.limit)
+    # 2. Ingest local building dataset
+    inv_path = args.inventory or PATHS.hgac_file
+    print(f"\n[Step 2] Loading dataset from: {inv_path}")
+    gdf = ingest.load_hgac(inv_path, limit=args.limit)
     print(f"  Total raw structures loaded: {len(gdf):,}")
 
     # Filter out active structures
@@ -167,7 +181,8 @@ def main():
 
     # 7. Generate premium multi-page PDF report with charts
     print("\n[Step 7] Generating premium PDF report with data visualizations...")
-    pdf_path = PATHS.outputs_dir / "phase3_summary_report.pdf"
+    report_name = f"phase3_summary_report_{args.suffix}.pdf" if args.suffix else "phase3_summary_report.pdf"
+    pdf_path = PATHS.outputs_dir / report_name
     try:
         report_pdf.create_pdf_report(ensemble_df, base_df, health_summary, pdf_path, tract_stats=tract_stats)
     except Exception as e:

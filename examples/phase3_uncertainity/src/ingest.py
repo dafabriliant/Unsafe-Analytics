@@ -29,6 +29,33 @@ def load_hgac(path: str | Path, crs_in: str = HGAC_CRS, limit: int | None = None
         
     gdf = gpd.read_file(path)
 
+    # Detect if input is NSI and map its schema to match HGAC/HCAD columns
+    if "fd_id" in gdf.columns:
+        print("  [ingest] NSI dataset detected. Mapping NSI schema to HCAD schema...")
+        gdf = gdf.rename(columns={
+            "fd_id": "bldg_id",
+            "num_story": "stories",
+            "val_struct": "structure_val"
+        })
+        
+        # Map NSI occtype RES1 -> SFR, other RES -> MFR
+        if "occtype" in gdf.columns:
+            gdf["land_use"] = np.where(gdf["occtype"].astype(str).str.startswith("RES1").fillna(False), "SFR",
+                                       np.where(gdf["occtype"].astype(str).str.startswith("RES").fillna(False), "MFR", "UNKNOWN"))
+        else:
+            gdf["land_use"] = "SFR"
+            
+        # Map NSI found_type (S -> Slab on Grade, C -> Crawlspace, B -> Basement)
+        if "found_type" in gdf.columns:
+            fnd_desc_map = {
+                "S": "Slab on Grade",
+                "C": "Crawlspace",
+                "B": "Basement"
+            }
+            gdf["foundation"] = gdf["found_type"].map(fnd_desc_map).fillna("Slab on Grade")
+        else:
+            gdf["foundation"] = "Slab on Grade"
+
     if limit is not None and limit > 0 and len(gdf) > limit:
         print(f"  [Info] Limiting ingestion to first {limit:,} structures.")
         gdf = gdf.head(limit).copy()

@@ -71,12 +71,9 @@ class Paths:
 
     def __post_init__(self):
         bray_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/BRAY_BAYOU_DATA/hgac_harris_county.gpkg")
-        houston_hgac = Path("d:/Kuliahhh/SEMSTER 6/GIS/database/houston_data/hgac_harris_county.gpkg")
         
         if bray_hgac.exists():
             self.hgac_file = bray_hgac
-        elif houston_hgac.exists():
-            self.hgac_file = houston_hgac
         else:
             self.hgac_file = self.root / "data" / "hgac_harris_county.gpkg"
             

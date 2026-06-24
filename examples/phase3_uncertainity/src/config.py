@@ -69,6 +69,11 @@ class Paths:
         self.outputs_dir.mkdir(parents=True, exist_ok=True)
         self.vuln_dir_i.mkdir(parents=True, exist_ok=True)
 
+    def set_suffix(self, suffix: str):
+        self.base_df_pqt = self.results_dir / f"base_df_{suffix}.pqt"
+        self.ensemble_pqt = self.results_dir / f"ensemble_{suffix}.pqt"
+        self.summary_report = self.outputs_dir / f"phase3_summary_{suffix}.md"
+
 # Path singleton
 PATHS = Paths()
 

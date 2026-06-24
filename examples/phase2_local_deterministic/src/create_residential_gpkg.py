@@ -9,8 +9,8 @@ def main():
     phase2_root = Path(__file__).resolve().parents[1]
     phase1_data = Path(__file__).resolve().parents[2] / "phase1_deterministic" / "data"
     
-    parcel_path = phase1_data / "Parcels_2025_Oct" / "Parcels_2025_Oct" / "Parcels.shp"
-    building_path = phase1_data / "Real_building_land" / "building_res.txt"
+    parcel_path = phase2_root / "data" / "Parcels_2025_Oct" / "Parcels.shp"
+    building_path = phase2_root / "data" / "Real_building_land" / "building_res.txt"
     output_path = phase2_root / "data" / "hgac_harris_county.gpkg"
     
     print(f"Source Parcel Shapefile: {parcel_path}")
@@ -59,13 +59,13 @@ def main():
     # 3. Merge attributes to identify matching fids
     print("Matching building accounts with parcel records...")
     df_merged = df_parcels.merge(df_bldg, left_on='HCAD_NUM', right_on='acct', how='inner')
-    matched_fids = df_merged['fid'].unique()
+    matched_fids = sorted(df_merged['fid'].unique())
     print(f"Found {len(matched_fids):,} matching parcel FIDs out of {len(df_parcels):,} total parcels.")
     
     # 4. Read the geometries ONLY for the matched FIDs to save memory and time
     print("Reading geometries of matched parcels...")
     gdf_parcels_geom = pyogrio.read_dataframe(parcel_path, columns=[], fids=matched_fids)
-    gdf_parcels_geom['fid'] = gdf_parcels_geom.index
+    gdf_parcels_geom['fid'] = matched_fids
     
     # 5. Merge geometries with attributes
     print("Assembling final residential dataset...")

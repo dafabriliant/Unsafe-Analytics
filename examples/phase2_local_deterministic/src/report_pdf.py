@@ -187,15 +187,19 @@ def generate_charts(damaged: gpd.GeoDataFrame,
         else:
             flooded_proj_sampled = flooded_proj
         
-        # Try to load Brays Bayou boundary first, then local Harris County boundary, then Houston Neighborhoods, then fallback to convex hull
+        # Try to load selected tracts boundary first, then Brays Bayou boundary, then local Harris County boundary, then Houston Neighborhoods
+        selected_tracts_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\SELECTED TRACTS\selectedTract analysis.gpkg")
         brays_boundary_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\brays bayou new.gpkg")
         harris_boundary_path = Path(__file__).parent.parent.parent / "phase1_deterministic" / "data" / "harris_boundary.geojson"
         houston_nb_path = Path(r"d:\Kuliahhh\SEMSTER 6\GIS\database\kx-houston-texas-neighborhoods-SHP\houston-texas-neighborhoods.shp")
         boundary = None
-        boundary_label = "Harris County"
+        boundary_label = "Selected Census Tracts"
         
         try:
-            if brays_boundary_path.exists():
+            if selected_tracts_path.exists():
+                boundary = gpd.read_file(selected_tracts_path).to_crs(plot_crs)
+                boundary_label = "Selected Census Tracts"
+            elif brays_boundary_path.exists():
                 boundary = gpd.read_file(brays_boundary_path).to_crs(plot_crs)
                 boundary_label = "Brays Bayou Watershed"
             elif harris_boundary_path.exists():
